@@ -4,6 +4,7 @@
 // the client panel and pipe the code back. We never read, write, copy, or
 // move the OAuth token file itself — the official binary owns credentials.
 import { extractAuthUrl, looksLikeAuthFailure } from '../common/types.ts'
+import { consoleOutputEncoding, makeLineDecoder } from '../runtime/agy/console.ts'
 import { openBrowser } from './oauth.ts'
 import { ensureIsolatedKeychain, isolatedHomeEnv, probeProcess, proxyEnvFor, startAgyProcess, type RunningProcess } from './runner.ts'
 import { detectSystemProxy } from './wincred.ts'
@@ -108,6 +109,18 @@ export class AuthHelper {
       ...(homeDir ? isolatedHomeEnv(homeDir) : {}),
       ...proxyEnvFor(proxyUrl || detectSystemProxy()),
     }
+    // A superseded probe must not capture the URL of a newer login flow, and a
+    // probe that already produced one must not be overwritten by a later line.
+    const captureUrl = (text: string): void => {
+      if (this.capturedUrl || (this.probe !== null && this.probe !== proc)) return;
+      const url = extractAuthUrl(text);
+      if (!url) return;
+      this.capturedUrl = url;
+      this.urlWaiter?.(url);
+      this.urlWaiter = null;
+      if (this.urlTimer) clearTimeout(this.urlTimer);
+      this.urlTimer = null;
+    };
     const proc = startAgyProcess({
       bin,
       args: ['-p', 'ping', '--output-format', 'stream-json', '--print-timeout', '4m'],
@@ -118,29 +131,20 @@ export class AuthHelper {
       stderrKeepalive: true,
       preemptAutoUpdate: this.preemptAutoUpdate(),
       env,
-      onLine: (line) => {
-        if (this.capturedUrl) return;
-        const url = extractAuthUrl(line);
-        if (url) {
-          this.capturedUrl = url;
-          this.urlWaiter?.(url);
-          this.urlWaiter = null;
-          if (this.urlTimer) clearTimeout(this.urlTimer);
-          this.urlTimer = null;
-        }
-      },
+      onLine: (line) => captureUrl(line),
     });
-    proc.child.stderr?.on('data', (chunk: string) => {
+    // stderr arrives as RAW BYTES, never as a string: handing a Buffer to
+    // extractAuthUrl() throws `text.match is not a function`, which escapes as
+    // an uncaught TypeError and takes the whole DSH host down (upstream
+    // v0.6.115 / PR #240). Decode complete lines so a URL split across pipe
+    // chunks is neither cut in half nor captured prematurely, and flush the
+    // tail at EOF for a line without a final newline.
+    const stderrDecoder = makeLineDecoder(consoleOutputEncoding());
+    proc.child.stderr?.on('data', (chunk: Buffer) => {
       if (this.capturedUrl) return;
-      const url = extractAuthUrl(chunk);
-      if (url) {
-        this.capturedUrl = url;
-        this.urlWaiter?.(url);
-        this.urlWaiter = null;
-        if (this.urlTimer) clearTimeout(this.urlTimer);
-        this.urlTimer = null;
-      }
+      captureUrl(stderrDecoder.push(chunk));
     });
+    proc.child.stderr?.once('end', () => captureUrl(stderrDecoder.flush()));
     this.probe = proc;
     return proc;
   }
