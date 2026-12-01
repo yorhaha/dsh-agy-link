@@ -378,6 +378,22 @@ export function createAttemptRecorder(
         noteActivity: () => watchdog.markEvent(),
       })
     : undefined
+  // Conversation-id fallback (spec ADR-5): the stream usually carries the id, and
+  // only when it never did do we diff the conversations dir across the spawn
+  // window. Several new dbs at once means concurrent runs shared this HOME, so
+  // the id cannot be attributed: refuse to guess and leave it null (upstream
+  // v0.6.115 / #215 — the newest-by-mtime guess bound sessions to a neighbour's
+  // conversation, which also poisoned result recovery).
+  let ambiguityLogged = false
+  const resolveConversationId = (): string | null => {
+    if (state.streamCid !== null) return state.streamCid
+    const outcome = diffConversations(before, conversationsDir)
+    if (outcome.ambiguous && !ambiguityLogged) {
+      ambiguityLogged = true
+      deps.log?.('[discovery] multiple new conversation dbs detected; refusing to guess which one is this run')
+    }
+    return outcome.conversationId
+  }
   const state: AttemptRecorder = {
     rec,
     parser,
@@ -448,7 +464,7 @@ export function createAttemptRecorder(
     },
     quotaFailover: () => quotaCtrl?.failoverState() ?? null,
     cooledInLiveFamilies: () => quotaCtrl?.cooledFamilies() ?? new Set<ModelFamily>(),
-    conversationId: () => state.streamCid ?? diffConversations(before, conversationsDir).conversationId,
+    conversationId: resolveConversationId,
   }
   return state
 }
