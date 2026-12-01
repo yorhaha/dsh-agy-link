@@ -68,14 +68,16 @@ describe('mapper fixes', () => {
 		assert.equal(text2, ' beta', 'only the grown suffix is emitted')
 	})
 
-	test('ACTIVE tool steps emit a pending reasoning note once', () => {
+	test('ACTIVE tool steps stay silent instead of faking a reasoning note', () => {
+		// The pending note used to be indistinguishable from real thinking, fired
+		// once per tool call and was replayed to the model on every later turn
+		// (upstream v0.6.105). DSH renders the running span itself.
 		const rec = new RunRecording()
 		rec.append(step({ stepKey: 't0', stepKind: 'tool', state: 'ACTIVE', tool: { name: 'run_command' } }))
 		rec.append(step({ stepKey: 't0', stepKind: 'tool', state: 'ACTIVE', tool: { name: 'run_command' } }))
 		const mapper = new EventMapper({ runId: 'r', cutOnTool: true, usage: rec })
-		const notes = [...mapper.map(rec.eventAt(0)!, 0), ...mapper.map(rec.eventAt(1)!, 1)]
-			.filter((c) => c.type === 'reasoning-delta')
-		assert.equal(notes.length, 1, 'pending note deduped per stepKey')
+		const chunks = [...mapper.map(rec.eventAt(0)!, 0), ...mapper.map(rec.eventAt(1)!, 1)]
+		assert.deepEqual(chunks, [], 'no reasoning delta, no card, no finish before the step completes')
 	})
 
 	test('DONE tool cut forwards the last per-call usage sample, not 0/0', () => {
