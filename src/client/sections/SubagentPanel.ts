@@ -11,7 +11,7 @@
 import { h, useEffect, useRef, useState } from '../react.ts';
 import { win } from '../api.ts';
 import { Button } from '../ui/Button.ts';
-import { portalToBody } from '../ui/Modal.ts';
+import { portalToBody } from '../ui/portal.ts';
 
 export interface SubagentItem {
 	conversationId: string
@@ -29,14 +29,6 @@ export interface DurationWords {
 	hour: string
 	minute: string
 	second: string
-}
-
-/** Split a flat list into the running/finished sections the panel renders. */
-export function groupSubagents(items: readonly SubagentItem[]): { running: SubagentItem[]; finished: SubagentItem[] } {
-	const running: SubagentItem[] = []
-	const finished: SubagentItem[] = []
-	for (const it of items) (it.running ? running : finished).push(it)
-	return { running, finished }
 }
 
 /** Compact elapsed label: `2天 3小时`, `1小时 05分钟`, `4分钟 12秒`, `9秒`. */

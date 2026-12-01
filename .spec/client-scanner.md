@@ -18,18 +18,17 @@
 
 流式输出按 token 分块增长。容器仅保存短指纹 `data-agy-alt-md = "<length>:<hash>"`；每趟扫描比对已跟踪容器指纹，仅当指纹变化时才重置未增强 span 的 `scanned` 标记，兼顾 O(1) 稳态开销与流式补全正确性。
 
-## 3. 全屏控制台浮层隔离与防闪屏硬契约（issue #48 衍生）
+## 3. 浮层隔离与防闪屏硬契约（issue #48 衍生）
 
-全屏控制台（`AgyModalDialog`）打开期间必须同时满足以下可测硬约束：
+全屏浮层（图片 Lightbox，以及原生设置面板这类让出整屏的表面）打开期间必须满足以下可测硬约束。
+控制台曾经也是浮层，但它的弹窗已随会话头徽标于 2026-12-01 删除（见 `ui-visibility.md`）。
 
-1. **禁止合成层闪烁陷阱**：`.agy-modal-backdrop` 与 `.agy-lightbox-backdrop` 严禁使用全视口 `backdrop-filter` / `-webkit-backdrop-filter`；`.agy-modal-panel` 严禁使用 `contain: content` 或 `transform: translateZ(0)`；`.agy-shimmer-track::after` 严禁常驻 `will-change: transform`。
-2. **壳层与会话双滚动锁**：`agyModalStore.setOpen(true/false)` 同步切换 `html.agy-modal-open`（锁定 `html, body` 与 `[data-conversation-scroll]` 的 `overflow: hidden !important`），`.agy-modal-backdrop` 与 `.agy-modal-body` 设置 `overscroll-behavior: contain` 及 `min-height: 0`。
-3. **非 passive 滚轮隔离**：在 `document` 捕获阶段挂载非 passive `wheel` / `touchmove` 监听，拦截遮罩与非滚动区事件，仅放行 `.agy-modal-body` 内部原生滚动。
-4. **全局扫描器停摆与补偿**：`isInteractionLocked = 滚动中 || 浮层打开`（含控制台弹层与图片 Lightbox）；浮层打开时挂起所有会话 DOM 扫描器，关闭时触发一次 `settle` 回调做补偿扫描；插件卸载（`dispose`）时强制复位 `agy-modal-open`、关闭活跃 Lightbox 并执行 `setOverlaySuspended(false)`。
-5. **流式扫描复杂度与零 React 警告**：`compaction` 与 `mermaid` 扫描器对普通段落和非 Mermaid 代码块标记/快速跳过，避免流式输出期间每 100ms 全量提取 `textContent`；所有 React 组件子节点遵循 variadic 或显式稳定 `key`，确保零 missing-`key` 警告。
+1. **禁止合成层闪烁陷阱**：`.agy-lightbox-backdrop` 等全视口固定浮层严禁使用全视口 `backdrop-filter` / `-webkit-backdrop-filter`；滚动容器内的装饰层（`.agy-shimmer-track`、`.agy-shimmer-track::after`）严禁常驻 `will-change: transform`、`contain: paint` 或 `transform: translateZ(0)`；滚动中的悬停态（`.agy-btn:hover`）不得使用 `transform` / `filter`。
+2. **全局扫描器停摆与补偿**：`isInteractionLocked = 滚动中 || 浮层打开`（图片 Lightbox 与设置面板）；浮层打开时挂起所有会话 DOM 扫描器，关闭时触发一次 `settle` 回调做补偿扫描；插件卸载（`dispose`）时关闭活跃 Lightbox 并执行 `setOverlaySuspended(false)`。
+3. **流式扫描复杂度与零 React 警告**：`compaction` 与 `mermaid` 扫描器对普通段落和非 Mermaid 代码块标记/快速跳过，避免流式输出期间每 100ms 全量提取 `textContent`；所有 React 组件子节点遵循 variadic 或显式稳定 `key`，确保零 missing-`key` 警告。
 
 ## 4. 测试锚点
 
 - `test/client-dom.test.ts`：单趟幂等标记与流式文本增长后本地图片卡片恢复。
-- `test/modal-overlay-isolation.test.ts` / `test/scroll-guard.test.ts`：禁用 `backdrop-filter`/`contain`/`will-change`、滚动锁、非 passive 滚轮拦截、扫描器门控与卸载清理。
+- `test/overlay-layer-guards.test.ts` / `test/scroll-guard.test.ts`：禁用 `backdrop-filter`/`contain`/`will-change`、扫描器门控与卸载清理；并锁定「会话头徽标/控制台弹窗已移除」不被重新引入。
 - `test/issue153-client-locale.test.ts` / `test/extended-ui-and-embed.test.ts`：所有新增 DOM 增强器（`embed.ts`、`audio.ts`、`extended-cards.ts`、`image-card.ts`）通过 `i18n-bridge.ts` 遵循宿主语言且无硬编码中文，且 `installAgentEmbedRenderer()` 在缺省 `window.addEventListener` 环境下安全无操作退化。

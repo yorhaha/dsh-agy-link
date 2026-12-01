@@ -11,13 +11,12 @@
 // CURRENT behaviour — no handler is changed by this file.
 import assert from 'node:assert/strict'
 import { test, mock } from 'node:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { registerRoutes } from '../src/transport/http/router.ts'
 import { QUOTA_REFRESH_DEDUP_MS } from '../src/common/timeouts.ts'
-import { AccountPoolManager } from '../src/host/pool.ts'
 import type { HostServices } from '../src/host/services.ts'
 import type { Route } from '../src/transport/http/respond.ts'
 
@@ -123,7 +122,6 @@ const BASE_CONFIG: Record<string, unknown> = {
   askTool: false,
   hiddenModels: [] as string[],
   selectedModels: [] as string[],
-  showHeaderBadge: true,
   proxyUrl: '',
   mcpConfigScope: 'global',
   mcpConfigPath: '',
@@ -263,16 +261,6 @@ function routeFor(routes: Route[], path: string): Route {
   return route
 }
 
-type Spy<T> = ((...args: unknown[]) => T) & { calls: unknown[][] }
-function spy<T>(ret: T): Spy<T> {
-  const calls: unknown[][] = []
-  const fn = (...args: unknown[]): T => {
-    calls.push(args)
-    return ret
-  }
-  return Object.assign(fn, { calls })
-}
-
 /** Single-account pool double: every method the surviving account routes touch. */
 function poolDouble(overrides: Record<string, unknown> = {}) {
   const calls: Array<[string, unknown[]]> = []
@@ -367,11 +355,9 @@ test('/status answers 200 with the client-visible shape', async () => {
   // Field names the client half depends on (frozen contract).
   for (const key of [
     'permissionMode', 'workspaceRoot', 'defaultModel', 'defaultEffort', 'askTool', 'auth', 'poolAuth',
-    'showHeaderBadge',
   ]) {
     assert.ok(key in body, 'status must keep field ' + key)
   }
-  assert.equal(body.showHeaderBadge, true)
   assert.equal('poolWideCatalog' in body, false, 'the pool-wide catalog switch is gone')
 })
 
@@ -432,15 +418,6 @@ test('/session-view answers for the family of the model this session selected', 
   assert.equal(fallbackBody.accountId, 'acc_dao')
   assert.equal(fallbackBody.percent, 98)
   assert.equal(fallbackBody.source, 'predicted')
-})
-
-test('/status forwards an explicit UI visibility opt-out (issue #105)', async () => {
-  const webServer = fakeWebServer()
-  registerRoutes(webServer, fakeServices({}, { showHeaderBadge: false }))
-  const captured = await invoke(routeFor(webServer.routes, '/plugins/agy-link/status'), fakeReq('GET'))
-  assert.equal(captured.status(), 200)
-  const body = captured.json() as Record<string, unknown>
-  assert.equal(body.showHeaderBadge, false, 'an explicit false must reach the client unchanged')
 })
 
 test('/status reflects bin/dormant/last-run/pool proxy and announces no method gate', async () => {
@@ -578,15 +555,6 @@ test('/config is POST-only and validates keys before writing', async () => {
   const hidden = await invoke(route, fakeReq('POST', '/', { key: 'hiddenModels', value: ['gemini-3.7-flash'] }))
   assert.equal(hidden.status(), 200)
   assert.equal(pickerEvents, 1, 'hiddenModels writes must announce the picker update')
-
-  // issue #105: both visibility switches are settable through the same guarded
-  // endpoint; neither is a picker event.
-  for (const [key, value] of [['showHeaderBadge', false]] as const) {
-    const res = await invoke(route, fakeReq('POST', '/', { key, value }))
-    assert.equal(res.status(), 200, key + ' must be an allowed config key')
-    assert.deepEqual(res.json(), { ok: true, key, value })
-    assert.deepEqual(writes.at(-1), [key, value])
-  }
 
   // A reset-wait cap of 0 is meaningful (fail fast), not a typo: the route must
   // accept it and reject only negatives.

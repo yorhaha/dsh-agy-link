@@ -85,7 +85,7 @@ function handleConfig(services: HostServices, req: unknown, res: unknown): void 
           'defaultModel', 'defaultEffort',
           'orchestratorPlannerModel', 'orchestratorPlannerEffort', 'orchestratorExecutorModel', 'orchestratorExecutorEffort',
           'askTool', 'workspaceRoot', 'hiddenModels',
-          'showHeaderBadge', 'selectedModels',
+          'selectedModels',
           'quotaPollIntervalMs', 'poolResetWaitMs',
         ]
         if (!allowed.includes(key)) {

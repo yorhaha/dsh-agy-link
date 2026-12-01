@@ -43,8 +43,6 @@ export const GLOBAL_CSS = `
 	--agy-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05);
 	--agy-shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.08);
 	--agy-shadow-card-primary: 0 0 0 1px #3b82f6, 0 4px 14px rgba(37, 99, 235, 0.12);
-	--agy-shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.18);
-	--agy-modal-backdrop: rgba(15, 23, 42, 0.5);
 
 	/* Badges */
 	--agy-badge-primary-bg: #dbeafe;
@@ -167,8 +165,6 @@ body.dark,
 	--agy-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
 	--agy-shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.4);
 	--agy-shadow-card-primary: 0 0 16px rgba(59, 130, 246, 0.25);
-	--agy-shadow-modal: 0 25px 60px rgba(0, 0, 0, 0.8);
-	--agy-modal-backdrop: rgba(0, 0, 0, 0.75);
 
 	/* Badges */
 	--agy-badge-primary-bg: #1e3a8a;
@@ -351,61 +347,6 @@ body.dark,
 	animation: agy-shimmer 1.8s infinite ease-in-out;
 	pointer-events: none;
 }
-.agy-modal-backdrop {
-	position: fixed;
-	inset: 0;
-	z-index: 9999;
-	background: var(--agy-modal-backdrop);
-	/* NO full-screen backdrop blur here. Filtering the whole viewport forces
-	   Chromium/Electron to re-sample the page every frame while anything behind
-	   it moves (scroll, streaming, animations) — the recurring "打开控制台后滚动
-	   闪屏" root cause. The rgba dim below is stable and flicker-free. */
-	overscroll-behavior: contain;
-	display: flex;
-	align-items: flex-start;
-	justify-content: center;
-	padding: clamp(20px, 6vh, 48px) 16px 20px;
-	box-sizing: border-box;
-}
-/* While the console is open, freeze the conversation scroller behind it so
-   nothing moves/reflows under the fixed overlay. scrollbar-gutter:stable on the
-   host scroller keeps the width from jumping when overflow flips to hidden. */
-html.agy-modal-open [data-conversation-scroll] {
-	overflow: hidden !important;
-	overscroll-behavior: contain;
-}
-/* Belt for the shell itself: if the host page (or a shell wrapper) is the thing
-   that scrolls, locking only the conversation scroller leaves a scroller free
-   behind the overlay. The wheel/touch blocker in the dialog is the primary fix;
-   this makes the intent explicit for any element that follows the document. */
-html.agy-modal-open,
-html.agy-modal-open body {
-	overflow: hidden !important;
-	overscroll-behavior: none;
-}
-.agy-modal-panel {
-	position: relative;
-	width: 100%;
-	max-width: 640px;
-	max-height: min(820px, calc(100vh - 68px));
-	background: var(--agy-bg-panel);
-	border: 1px solid var(--agy-border-card);
-	border-radius: 14px;
-	box-shadow: var(--agy-shadow-modal);
-	display: flex;
-	flex-direction: column;
-	overflow: hidden;
-	color: var(--agy-text-primary);
-	font-family: var(--agy-font-family);
-	/* NO compositing hints here (2026-11-04, "滚动还是频繁闪屏"):
-	   contain: content implies PAINT containment, and paint containment on an
-	   ancestor of a scrolling subtree is the classic Chromium flicker trap — the
-	   backing layer is dropped and rebuilt while the body scrolls, so the panel
-	   blinks over the translucent backdrop. A forced translateZ(0) layer makes
-	   it worse (big fixed layer + shadow re-composited per frame). A 640px panel
-	   needs neither hint; plain overflow: hidden already clips it. */
-}
-.agy-modal-body { scrollbar-gutter: stable; }
 .agy-console {
 	max-width: 100%;
 	box-sizing: border-box;
@@ -436,32 +377,18 @@ body[data-ds-dark-theme] select.agy-select { color-scheme: dark; }
 
 
 /* ------------------------------------------------------------------
-   Phone web. Below 680px the console becomes a full-height sheet and
-   every inline flex row is allowed to wrap: the layout is written with
-   style attributes, and only an !important rule can beat those, so the
+   Phone web. Below 680px every inline flex row is allowed to wrap and the
+   console page reflows off its own measured width: the layout is written
+   with style attributes, and only an !important rule can beat those, so the
    overrides here are deliberately blunt.
    ------------------------------------------------------------------ */
 @media (max-width: 680px) {
-	.agy-session-status-label {
-		display: none !important;
-	}
-	.agy-session-status-btn {
-		padding: 4px 6px !important;
-		min-width: 0 !important;
-	}
-	.agy-modal-backdrop { padding: 0 !important; align-items: stretch !important; justify-content: stretch !important; }
-	.agy-modal-panel { width: 100% !important; max-width: none !important; height: 100dvh !important; max-height: 100dvh !important; border: 0 !important; border-radius: 0 !important; }
-	.agy-modal-head { padding: 12px 14px !important; padding-top: max(12px, env(safe-area-inset-top)) !important; }
-	.agy-modal-body {
-		padding: 14px 12px calc(18px + env(safe-area-inset-bottom)) !important;
-		-webkit-overflow-scrolling: touch;
-	}
 
 	/* Settings rows: label on its own line, controls underneath.
-	   The settings modal is PORTALED to <body>, outside .agy-console, so a
-	   console-scoped selector silently never applied there: the sheet went
-	   full-width while its rows kept the desktop two-column layout and
-	   overflowed. Target the shared row class instead. */
+	   The settings block also renders OUTSIDE .agy-console (the native DSH
+	   settings surface), so a console-scoped selector silently never applied
+	   there: its rows kept the desktop two-column layout and overflowed.
+	   Target the shared row class instead. */
 	.agy-row {
 		flex-wrap: wrap !important;
 		flex-direction: column !important;
@@ -470,26 +397,26 @@ body[data-ds-dark-theme] select.agy-select { color-scheme: dark; }
 	}
 	.agy-row > * { min-width: 0 !important; }
 	/* Segmented controls fill the row; every segment shares the width. */
-	:is(.agy-console, .agy-modal-panel) [style*="agy-seg-group-border"] {
+	.agy-console [style*="agy-seg-group-border"] {
 		display: flex !important;
 		width: 100% !important;
 		box-sizing: border-box !important;
 	}
-	:is(.agy-console, .agy-modal-panel) [style*="agy-seg-group-border"] > button {
+	.agy-console [style*="agy-seg-group-border"] > button {
 		flex: 1 1 0 !important;
 		min-width: 0 !important;
 		padding-left: 6px !important;
 		padding-right: 6px !important;
 	}
 	/* Inputs shrink; buttons keep a comfortable tap area. */
-	:is(.agy-console, .agy-modal-panel) input { min-width: 0 !important; flex: 1 1 140px !important; }
+	.agy-console input { min-width: 0 !important; flex: 1 1 140px !important; }
 	/* Settings dropdowns share their row and stretch on a phone. */
-	:is(.agy-console, .agy-modal-panel) .agy-select { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; height: 34px !important; }
-	:is(.agy-console, .agy-modal-panel) .agy-btn { min-height: 34px; }
+	.agy-console .agy-select { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; height: 34px !important; }
+	.agy-console .agy-btn { min-height: 34px; }
 	/* The family label no longer reserves 140px of a 360px screen. */
-	:is(.agy-console, .agy-modal-panel) [style*="min-width: 140px"] { min-width: 0 !important; }
+	.agy-console [style*="min-width: 140px"] { min-width: 0 !important; }
 	/* Per-model rows may wrap their value under the name. */
-	:is(.agy-console, .agy-modal-panel) .agy-submodel-row { flex-wrap: wrap; gap: 4px 8px; }
+	.agy-console .agy-submodel-row { flex-wrap: wrap; gap: 4px 8px; }
 
 	/* Quota line: window name, percentage badge, and reset info share the first row,
 	   the bar takes the second one — on narrow screens this keeps all info legible
@@ -569,16 +496,11 @@ body[data-ds-dark-theme] select.agy-select { color-scheme: dark; }
 	   natural width and let the strip scroll instead of crushing them. */
 	.agy-console-tabs { flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; }
 	.agy-console-tabs::-webkit-scrollbar { display: none; }
-	:is(.agy-console, .agy-modal-panel) .agy-console-tabs > button { flex: 0 0 auto !important; min-width: auto !important; }
+	.agy-console .agy-console-tabs > button { flex: 0 0 auto !important; min-width: auto !important; }
 }
 
 @media (max-width: 420px) {
 	.agy-console { font-size: 12.5px; }
-	.agy-modal-head {
-		padding: 10px 12px !important;
-		padding-top: max(10px, env(safe-area-inset-top)) !important;
-	}
-	.agy-modal-body { padding: 12px 10px calc(16px + env(safe-area-inset-bottom)) !important; }
 	.agy-console [style*="justify-content: space-between"] { gap: 6px !important; }
 	.agy-card-actions {
 		grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)) !important;

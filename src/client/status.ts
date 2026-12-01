@@ -1,7 +1,8 @@
 // Shared status snapshot + ONE module-level fetch loop for every mounted
-// consumer (settings panel, header badge, modal). Per-component 3s loops used
-// to stack (three full payload fetches per interval with the modal open), had
-// no overlap guard, and let a slow stale response overwrite a newer one.
+// consumer (settings panel, console page, header subagent pill). Per-component
+// 3s loops used to stack (three full payload fetches per interval with the
+// console open), had no overlap guard, and let a slow stale response overwrite a
+// newer one.
 
 import type { AccountPoolData } from '../common/pool-types.ts';
 import { base, win, timedSignal, STATUS_TIMEOUT_MS } from './api.ts';
@@ -86,7 +87,6 @@ export interface StatusPayload {
 	hiddenModels?: readonly string[];
 	/** Model ids ticked in the settings panel; empty means "show everything". */
 	selectedModels?: readonly string[];
-	showHeaderBadge?: boolean;
 	bindings?: number;
 	/**
 	 * Host summary of the most recent run. Diagnostic only: no client surface
@@ -169,19 +169,6 @@ function isStatusEqual(a: StatusPayload | null, b: StatusPayload | null): boolea
 	} catch {
 		return false;
 	}
-}
-
-/**
- * UI visibility switches are opt-out: a missing/undefined flag means the
- * affordance stays visible (older hosts, a not-yet-polled status, or a status
- * payload fetched before this version shipped). Only an explicit `false`
- * hides it.
- */
-export function isUiVisible(
-	status: StatusPayload | null | undefined,
-	key: 'showHeaderBadge',
-): boolean {
-	return status?.[key] !== false
 }
 
 /** Single writer for the shared status snapshot (poll loop, refresh, tests). */

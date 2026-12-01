@@ -1,11 +1,11 @@
-// Session-scoped account + quota readout for the conversation header badge.
+// Session-scoped account + quota readout (GET /plugins/agy-link/session-view).
 //
 // WHY this exists: quota books are PER MODEL FAMILY. A `Gemini 4 Argon` turn
 // bills against Argon's OWN weekly book, while Gemini uses its 5-hour window,
-// even though the single primary account serves both. The header badge used to
-// resolve `google` unconditionally, so an Argon session displayed the *Gemini*
-// percentage — contradicting both the model shown in the composer and the
-// console's Argon row (reported 2026-11-23). Everything here derives from the
+// even though the single primary account serves both. Resolving `google`
+// unconditionally made an Argon session display the *Gemini* percentage —
+// contradicting both the model shown in the composer and the console's Argon
+// row (reported 2026-11-23, when this readout fed the conversation header). Everything here derives from the
 // same pointers the scheduler uses, so all three surfaces tell one story:
 //
 //   session model -> family -> sticky session account -> the primary account.

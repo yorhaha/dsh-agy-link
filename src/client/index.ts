@@ -20,10 +20,9 @@ import { ensureScrollListener, disposeScrollListener, setOverlaySuspended } from
 import { installSettingsNavIcon } from './icons.ts';
 import { disposeStatusPolling, ensureStatusPolling } from './status.ts';
 import { injectGlobalStyles } from './styles.ts';
-import { agyModalStore } from './ui/Modal.ts';
 import { createSettingsSection, type SettingsSectionProps } from './sections/SettingsSection.ts';
 import { AgyPanelIcon, createConsolePage } from './sections/ConsolePage.ts';
-import { createSessionStatus } from './sections/SessionStatus.ts';
+import { createHeaderActions } from './sections/HeaderActions.ts';
 import type { LocaleLike } from './hooks/useTranslation.ts';
 import { bindTranslator } from './i18n-bridge.ts';
 
@@ -106,14 +105,16 @@ export function apply(ctx: ClientContext): void {
 	}, 'agy-link: locale dictionaries');
 
 	const AgySettingsSection = createSettingsSection(locale as unknown as LocaleLike);
-	const AgySessionStatus = createSessionStatus(locale as unknown as LocaleLike, AgySettingsSection as never);
+	const AgyHeaderActions = createHeaderActions(locale as unknown as LocaleLike);
 
-	// Register in header session toolbar
+	// Register in header session toolbar: the live subagent pill. The status
+	// badge that used to share this slot is gone, so nothing here explains the
+	// account or opens the console — the sidebar panel does that.
 	ctx.slots.inject('conversation.session.header.actions', () => {
 		const dispose = ctx.slots.register(
 			{
 				name: 'conversation.session.header.actions',
-				id: 'agy-link-status',
+				id: 'agy-link-subagents',
 				order: 10,
 				label: () => locale.bind(NS)('section.label'),
 				locale: NS,
@@ -122,7 +123,7 @@ export function apply(ctx: ClientContext): void {
 				// bundle's TS surface, so spread it past the excess-property check.
 				...({ inject: (sessionId: string) => ({ sessionId }) } as Record<string, unknown>),
 			},
-			AgySessionStatus,
+			AgyHeaderActions,
 		);
 		return dispose;
 	});
@@ -187,18 +188,14 @@ export function apply(ctx: ClientContext): void {
 	});
 
 	// Global scroll activity coordinator: suppresses layout-shifting DOM mutations during scrolling,
-	// and (via the same guard) while the console overlay owns the screen.
+	// and (via the same guard) while a settings overlay owns the screen.
 	ctx.effect(() => {
 		ensureScrollListener();
 		return () => {
 			disposeScrollListener();
-			// A plugin reload while the console was open must not leave the page
-			// permanently scroll-locked (setOpen(false) never runs on teardown).
-			agyModalStore.open = false;
+			// A plugin reload while an overlay owned the screen must not leave the
+			// scanners permanently suspended.
 			setOverlaySuspended(false);
-			if (typeof document !== 'undefined' && document.documentElement) {
-				document.documentElement.classList.remove('agy-modal-open');
-			}
 		};
 	});
 

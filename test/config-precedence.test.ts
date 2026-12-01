@@ -84,19 +84,6 @@ test('selectedModels accepts string arrays, drops junk, and env wins as a comma 
   assert.deepEqual(resolveConfig({ selectedModels: ['entry-model'] }, { DSH_AGY_SELECTED_MODELS: ' , ' }, {}).selectedModels, ['entry-model'])
 })
 
-test('showHeaderBadge defaults to true, accepts overrides and env (issue #105)', () => {
-  assert.equal(defaultConfig().showHeaderBadge, true)
-
-  const hidden = resolveConfig({ showHeaderBadge: false }, {}, {})
-  assert.equal(hidden.showHeaderBadge, false)
-
-  const envOverride = resolveConfig({}, { DSH_AGY_SHOW_HEADER_BADGE: 'off' }, {})
-  assert.equal(envOverride.showHeaderBadge, false)
-
-  const overrideWins = resolveConfig({ showHeaderBadge: false }, {}, { showHeaderBadge: true })
-  assert.equal(overrideWins.showHeaderBadge, true)
-})
-
 test('every DSH_AGY_* env override is honoured, and junk values never corrupt the config', () => {
   const cfg = resolveConfig({}, {
     DSH_AGY_MODE: 'plan',
@@ -125,7 +112,6 @@ test('every DSH_AGY_* env override is honoured, and junk values never corrupt th
     DSH_AGY_QUOTA_VIA_CLI: 'no',
     DSH_AGY_PROXY_URL: 'http://127.0.0.1:1',
     DSH_AGY_SUPPRESS_AUTOUPDATE: 'true',
-    DSH_AGY_SHOW_HEADER_BADGE: 'off',
   }, {})
   assert.equal(cfg.permissionMode, 'skip', 'SKIP_PERMISSIONS wins over MODE')
   assert.equal(cfg.defaultModel, 'gemini-4-hydrogen')
@@ -144,7 +130,6 @@ test('every DSH_AGY_* env override is honoured, and junk values never corrupt th
   assert.equal(cfg.quotaPollIntervalMs, 120000)
   assert.equal(cfg.quotaViaCli, false)
   assert.equal(cfg.suppressAgyAutoUpdate, true)
-  assert.equal(cfg.showHeaderBadge, false)
 
   // The rejection branches matter just as much: a typo must leave the default
   // intact instead of writing a zero/NaN into the running config (ADR-13).
@@ -166,12 +151,10 @@ test('every DSH_AGY_* env override is honoured, and junk values never corrupt th
     DSH_AGY_QUOTA_POLL_INTERVAL_MS: '1000',
     DSH_AGY_QUOTA_VIA_CLI: 'nope',
     DSH_AGY_SUPPRESS_AUTOUPDATE: 'nope',
-    DSH_AGY_SHOW_HEADER_BADGE: 'nope',
   }, {})
   assert.equal(junk.timeoutMs, base.timeoutMs)
   assert.equal(junk.contextWindowDefault, base.contextWindowDefault)
   assert.equal(junk.mcpBridge, base.mcpBridge)
   assert.equal(junk.mcpConfigScope, base.mcpConfigScope)
   assert.equal(junk.quotaPollIntervalMs, base.quotaPollIntervalMs)
-  assert.equal(junk.showHeaderBadge, true)
 })

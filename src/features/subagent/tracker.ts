@@ -21,7 +21,7 @@ export type { SubagentQuotaExhaustedInfo }
 
 export interface SubagentTrackerOptions {
   conversationId?: string
-  /** DSH session id, so the header badge can scope this tracker's subagents. */
+  /** DSH session id, so the header subagent pill can scope this tracker's subagents. */
   sessionKey?: string
   accountHome?: string
   /**

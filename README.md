@@ -75,7 +75,7 @@
 | 🎬 多模态附件 | 图片 / PDF / 音频 / 视频暂存；灯箱、视频预览、内联音频、Mermaid、决策芯片 |
 | 📊 上下文与计量 | 无损 `cache_read_tokens` / 思考 token / 1M 上下文计量；超长上下文 8:2 掐头去尾并分页读取 |
 | ⚡ `/a*` 命令族 | `/aplan` `/agoal` `/agrill` `/aboost` `/aswarm` `/ateamwork` `/aschedule` `/abrowser` `/acmd`，元操作 `/acompact` `/afork` `/alearn` |
-| 🌐 四语 i18n | `zh` / `en` / `es` / `pt-BR`；`showHeaderBadge` 等可见性开关 |
+| 🌐 四语 i18n | `zh` / `en` / `es` / `pt-BR`；客户端文案全部走 locale |
 
 ---
 
@@ -99,7 +99,7 @@ dsh plugin --profile web add dsh-agy-link
 # 2. 启动 DSH Web GUI，输入框执行 /agy status 检查状态
 
 # 3. 登录账号：
-#    A) 顶部 "AGY" 徽标 → "🔑 重新登录"，浏览器一键登录 / 导入 Token
+#    A) 左侧边栏 Antigravity 面板 → "🔑 重新登录"，浏览器一键登录 / 导入 Token
 #    B) /agy auth 启动登录；/agy auth-code <code> 手动完成
 
 # 4. /model 选择 Antigravity 模型开始对话

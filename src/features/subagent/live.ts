@@ -3,9 +3,9 @@
 // `SubagentTracker` instances are created per attempt inside the provider/ACP
 // layers and were previously invisible to anything outside that attempt: the
 // only trace of a running agy-internal subagent was a scrolling reasoning line.
-// The header badge needs an aggregate view ("how many are running, and what is
-// each one doing"), so each tracker registers itself here for the life of its
-// run and the status route reads a snapshot.
+// The header subagent pill needs an aggregate view ("how many are running, and
+// what is each one doing"), so each tracker registers itself here for the life
+// of its run and the status route reads a snapshot.
 //
 // Keyed by DSH session id so a session's header only reports its OWN subagents.
 /**

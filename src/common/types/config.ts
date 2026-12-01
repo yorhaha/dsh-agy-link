@@ -207,11 +207,6 @@ export interface PluginConfig {
    */
   suppressAgyAutoUpdate: boolean
   /**
-   * Show Antigravity status badge in the conversation header toolbar (default: true).
-   * Set false to hide it (especially on mobile / narrow viewports).
-   */
-  showHeaderBadge: boolean
-  /**
    * Wake idle DSH sessions across turns when an agy `schedule` timer,
    * detached background task/subagent, or persistent ACP update finishes
    * after the turn ends.
@@ -335,7 +330,6 @@ export function defaultConfig(): PluginConfig {
     // Windows is where agy's `--bg-updater` grandchild flashes a console
     // window; other platforms keep agy's own update behaviour by default.
     suppressAgyAutoUpdate: process.platform === 'win32',
-    showHeaderBadge: true,
     backgroundWakeup: false,
     backgroundWakeupTtlMinutes: 30,
     backgroundWakeupMaxPerSession: 12,

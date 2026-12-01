@@ -14,5 +14,5 @@
 | [context-budget.md](context-budget.md) | 发给 `agy` 的上下文预算：四条投递路径、字节上限与 8:2 掐头去尾策略 | 修改 prompt 组装、历史摘要或大消息截断时 |
 | [cache-and-usage.md](cache-and-usage.md) | ACP 缓存命中/上下文占用的计算口径、agy 1.5.x usage 形状、冷启动归因与每轮缓存日志 | 修改 usage 上报、上下文圆环、辅助调用工作区、切模型或换号策略时 |
 | [subagent-activity.md](subagent-activity.md) | 子代理活动镜像：`transcript.jsonl` 增量 tail、去重与看门狗保活 | 修改 `SubagentTracker` 或子代理思考流展示时 |
-| [client-scanner.md](client-scanner.md) | 客户端 DOM 扫描预算、流式指纹可恢复性与全屏控制台浮层防闪屏契约 | 修改前端 DOM 扫描器、图片增强、样式或控制台弹层时 |
-| [ui-visibility.md](ui-visibility.md) | UI 可见性开关：会话头徽标的 opt-out 语义及窄屏降级 | 修改顶栏状态胶囊或设置页界面开关时 |
+| [client-scanner.md](client-scanner.md) | 客户端 DOM 扫描预算、流式指纹可恢复性与浮层（Lightbox/设置面板）防闪屏契约 | 修改前端 DOM 扫描器、图片增强或全局样式时 |
+| [ui-visibility.md](ui-visibility.md) | 客户端可见性：会话头徽标（已移除）的记录、浮层/窄屏降级与文案契约 | 修改会话头元素、全局 CSS 或客户端文案时 |

@@ -54,11 +54,10 @@ test('locale meta files parse with non-empty meta.title and meta.description', (
 test('console dictionary keys exist in every shipped language', () => {
   const languages: Record<string, Record<string, string>> = { zh, en, es, ptBR };
   const required = [
-    'console.title', 'status.ready', 'status.needsAuth', 'account.add',
+    'page.subtitle', 'status.ready', 'status.needsAuth', 'account.add',
     'header.refreshQuota', 'quota.fiveHour', 'quota.weekly', 'permission.label',
     'config.defaultEffort', 'config.defaultEffortDesc',
     'effort.auto', 'effort.low', 'effort.medium', 'effort.high',
-    'config.showHeaderBadge', 'config.showHeaderBadgeDesc',
     'account.heading',
   ];
   for (const [lang, dict] of Object.entries(languages)) {

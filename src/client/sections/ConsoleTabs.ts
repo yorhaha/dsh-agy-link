@@ -18,7 +18,6 @@ import { AccountsPanel, type AccountsPanelHandlers } from './AccountsPanel.ts';
 import { ModelsPanel } from './ModelsPanel.ts';
 import { renderOrchestratorRows } from './OrchestratorSettingsRows.ts';
 import { RuntimeControlsSection } from './RuntimeControlsRows.ts';
-import { renderHeaderBadgeRow } from './VisibilityRows.ts';
 
 export type ConsoleTabId = 'accounts' | 'models' | 'features' | 'runtime';
 
@@ -181,7 +180,7 @@ function renderModelsTab(p: ConsoleTabsProps): unknown {
 }
 
 function renderFeaturesTab(p: ConsoleTabsProps): unknown {
-	const { t, status, loadingAction, setCfg } = p;
+	const { t } = p;
 	return h('div', { className: 'agy2-stack' },
 		sectionCard('slash-commands', t('section.slashCommands'), [
 			h(Row, {
@@ -195,9 +194,6 @@ function renderFeaturesTab(p: ConsoleTabsProps): unknown {
 				right: h('code', { style: { fontSize: '11px', color: 'var(--agy-text-secondary)', wordBreak: 'break-word' } }, t('slash.metaList')),
 			}),
 		], undefined, 'zap'),
-		sectionCard('ui-display', t('section.uiDisplay'), [
-			renderHeaderBadgeRow({ t, status, loadingAction, setCfg }),
-		], undefined, 'star'),
 	);
 }
 

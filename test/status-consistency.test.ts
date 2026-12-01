@@ -1,4 +1,5 @@
-import { renderToStaticMarkup } from './helpers/client-render.ts'
+// Installs the global `require` shim the client modules expect (must stay first).
+import './helpers/client-render.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,12 +8,8 @@ import { join } from 'node:path'
 
 import { AccountPoolManager } from '../src/host/pool.ts'
 import { QuotaService } from '../src/host/quota.ts'
-import { R } from '../src/client/react.ts'
-import { publishStatusSnapshot } from '../src/client/status.ts'
 import { AccountsPanel } from '../src/client/sections/AccountsPanel.ts'
 import { renderFamilyQuotaBar, renderQuotaUnavailableNote } from '../src/client/sections/QuotaPanel.ts'
-import { createSessionStatus } from '../src/client/sections/SessionStatus.ts'
-import { agyModalStore, modalHostManager } from '../src/client/ui/Modal.ts'
 
 const noopHandlers = {
   beginReauth: async () => {},
@@ -143,72 +140,6 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
   assert.ok(clearedTree.includes('#10b981'), 'cleared quota gate restores green dot')
   assert.equal(clearedTree.includes('status.cooldown'), false)
   assert.equal(clearedTree.includes('account.setActive'), false, 'no pin control comes back after the gate clears')
-})
-
-test('SessionStatus turns amber when google/all accounts are cooling, and stays green if only non-google cools', () => {
-  const testLocale = { subscribe: () => () => {}, bind: () => (k: string) => k }
-  const Badge = createSessionStatus(testLocale as never, () => null)
-  const prevOpen = agyModalStore.open
-  const prevActive = modalHostManager.activeId
-  try {
-    modalHostManager.activeId = null
-    agyModalStore.setOpen(false)
-    const now = Date.now()
-    publishStatusSnapshot({
-      pool: {
-        primaryAccountId: 'acc_1',
-        accounts: [{
-          id: 'acc_1',
-          alias: 'god',
-          dir: '',
-          enabled: true,
-          createdAt: 1,
-          cooldowns: {},
-          quotas: {
-            google: {
-              remainingFraction: 0,
-              resetTime: new Date(now + 10 * 60_000).toISOString(),
-              updatedAt: now,
-            },
-          },
-        }],
-      },
-    } as never)
-    const html = renderToStaticMarkup(R.createElement(Badge, null) as never)
-    assert.ok(html.includes('#f59e0b'), 'header badge dot must turn amber when pool is quota-benched')
-
-    publishStatusSnapshot({
-      pool: {
-        primaryAccountId: 'acc_1',
-        accounts: [{
-          id: 'acc_1',
-          alias: 'god',
-          dir: '',
-          enabled: true,
-          createdAt: 1,
-          cooldowns: {},
-          quotas: {
-            google: {
-              remainingFraction: 1,
-              resetTime: new Date(now + 10 * 60_000).toISOString(),
-              updatedAt: now,
-            },
-            anthropic: {
-              remainingFraction: 0,
-              resetTime: new Date(now + 10 * 60_000).toISOString(),
-              updatedAt: now,
-            },
-          },
-        }],
-      },
-    } as never)
-    const healthyGoogleHtml = renderToStaticMarkup(R.createElement(Badge, null) as never)
-    assert.ok(healthyGoogleHtml.includes('#10b981'), 'header badge dot stays green when google is healthy and only anthropic cools')
-    assert.equal(healthyGoogleHtml.includes('#f59e0b'), false)
-  } finally {
-    agyModalStore.setOpen(prevOpen)
-    modalHostManager.activeId = prevActive
-  }
 })
 
 test('renderQuotaUnavailableNote uses the oldest frozen family timestamp instead of a newer partial row', () => {

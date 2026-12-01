@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from './helpers/client-render.ts'
+import './helpers/client-render.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -14,14 +14,12 @@ import { Semaphore, findSessionLogFile, readSessionImage, resolveSessionGoal, re
 import { defaultConfig } from '../src/common/types.ts'
 import { R } from '../src/client/react.ts'
 import { agyIcon, brandIcon, uiIcon } from '../src/client/icons.ts'
-import { getJson, postConfig, postJson, postAccount, win } from '../src/client/api.ts'
-import { disposeStatusPolling, ensureStatusPolling, publishStatusSnapshot, stopStatusPollingIfIdle } from '../src/client/status.ts'
+import { getJson, postJson, postAccount, win } from '../src/client/api.ts'
+import { disposeStatusPolling, ensureStatusPolling, stopStatusPollingIfIdle } from '../src/client/status.ts'
 import { Button } from '../src/client/ui/Button.ts'
 import { segGroup } from '../src/client/ui/SegGroup.ts'
-import { agyModalStore, modalHostManager } from '../src/client/ui/Modal.ts'
 import { AccountsPanel } from '../src/client/sections/AccountsPanel.ts'
 import { renderFamilyQuotaBar } from '../src/client/sections/QuotaPanel.ts'
-import { createSessionStatus } from '../src/client/sections/SessionStatus.ts'
 import { getGitHeadContentAsync } from '../src/provider/mirror/git-head.ts'
 
 function fakeReq(method: string, bodyObj?: unknown, headers: Record<string, string> = {}) {
@@ -215,7 +213,7 @@ test('UI primitives & AccountsPanel never pass unkeyed array literals as childre
     const quotaTree = JSON.stringify(renderFamilyQuotaBar(t, 'Gemini', 'google', reauthAcc as never, false))
     assert.ok(quotaTree.includes('quota.timeMarkerTitle'), 'quota pacing time benchmark tick should render')
 
-    // Exercise low/medium/expired/unactivated/cooldown branches on QuotaPanel + AccountsPanel + SessionStatus
+    // Exercise low/medium/expired/unactivated/cooldown branches on QuotaPanel + AccountsPanel
     const lowAcc = {
       ...reauthAcc,
       id: 'acc_low',
@@ -251,90 +249,39 @@ test('UI primitives & AccountsPanel never pass unkeyed array literals as childre
       },
     }))
     JSON.stringify(renderFamilyQuotaBar(t, 'Argon', 'argon', lowAcc as never, true))
-    const testLocale = { subscribe: () => () => {}, bind: () => (k: string) => k }
-    createSessionStatus(testLocale as never, () => null)
   } finally {
     R.createElement = origCreate
   }
 })
 
-test('SessionStatus SSR renders quota %, colors, dormant & modal states, and status polling handles ETag 304', async () => {
-  const testLocale = { subscribe: () => () => {}, bind: () => (k: string) => k }
-  const Badge = createSessionStatus(testLocale as never, () => null)
-  // Reset modal & host state cleanly after test
-  const prevOpen = agyModalStore.open
-  const prevActive = modalHostManager.activeId
-  try {
-    modalHostManager.activeId = null
-    agyModalStore.setOpen(false)
-    publishStatusSnapshot({
-      pool: {
-        primaryAccountId: 'acc_1',
-        accounts: [{
-          id: 'acc_1', alias: '主账号', dir: '', enabled: true, createdAt: 1, cooldowns: {},
-          quotas: { google: { remainingFraction: 0.72 } },
-        }],
-      },
-    } as never)
-    const htmlHigh = renderToStaticMarkup(R.createElement(Badge, null) as never)
-    assert.match(htmlHigh, /72%/)
-
-    publishStatusSnapshot({
-      pool: {
-        primaryAccountId: 'acc_1',
-        accounts: [{
-          id: 'acc_1', alias: 'Low', dir: '', enabled: true, createdAt: 1, cooldowns: {},
-          quotas: { google: { remainingFraction: 0.12 } },
-        }],
-      },
-    } as never)
-    assert.match(renderToStaticMarkup(R.createElement(Badge, null) as never), /12%/)
-
-    publishStatusSnapshot({
-      dormantReason: 'no bin',
-      pool: {
-        primaryAccountId: 'acc_1',
-        accounts: [{
-          id: 'acc_1', alias: 'Med', dir: '', enabled: true, createdAt: 1, authRequired: false,
-          cooldowns: { google: { cooldownUntil: Date.now() + 60_000, reason: '429' } },
-          quotas: { google: { remainingFraction: 0.35 } },
-        }],
-      },
-    } as never)
-    assert.match(renderToStaticMarkup(R.createElement(Badge, null) as never), /35%/)
-
-    // Exercise api.ts + status.ts polling / ETag 304 + hidden skip + focus wake
-    let fetchCalls = 0
-    const origFetch = win.fetch
-    win.fetch = (async (_url: string, init?: Record<string, unknown>) => {
-      fetchCalls++
-      const headers = (init?.headers ?? {}) as Record<string, string>
-      if (headers['If-None-Match'] === 'W/"etag-1"') {
-        return { ok: false, status: 304, headers: { get: () => null }, json: async () => ({}) } as never
-      }
-      if (fetchCalls === 2) {
-        return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ error: 'fail' }) } as never
-      }
-      return { ok: true, status: 200, headers: { get: () => 'W/"etag-1"' }, json: async () => ({ ok: true, auth: { phase: 'ok' } }) } as never
-    }) as never
-    try {
-      ensureStatusPolling()
-      await new Promise((r) => setTimeout(r, 20))
-      const failPost = await postJson('/plugins/agy-link/config', { key: 'x', value: 1 })
-      assert.equal(failPost.ok, false)
-      await postConfig('showHeaderBadge', true)
-      await postAccount('refresh-quota', {})
-      await getJson('/plugins/agy-link/status')
-      stopStatusPollingIfIdle()
-      disposeStatusPolling()
-      assert.ok(fetchCalls >= 2)
-    } finally {
-      win.fetch = origFetch
-      disposeStatusPolling()
+test('status polling handles ETag 304, transient failures and idle teardown', async () => {
+  // Exercise api.ts + status.ts polling / ETag 304 + hidden skip + focus wake
+  let fetchCalls = 0
+  const origFetch = win.fetch
+  win.fetch = (async (_url: string, init?: Record<string, unknown>) => {
+    fetchCalls++
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    if (headers['If-None-Match'] === 'W/"etag-1"') {
+      return { ok: false, status: 304, headers: { get: () => null }, json: async () => ({}) } as never
     }
+    if (fetchCalls === 2) {
+      return { ok: false, status: 500, headers: { get: () => null }, json: async () => ({ error: 'fail' }) } as never
+    }
+    return { ok: true, status: 200, headers: { get: () => 'W/"etag-1"' }, json: async () => ({ ok: true, auth: { phase: 'ok' } }) } as never
+  }) as never
+  try {
+    ensureStatusPolling()
+    await new Promise((r) => setTimeout(r, 20))
+    const failPost = await postJson('/plugins/agy-link/config', { key: 'x', value: 1 })
+    assert.equal(failPost.ok, false)
+    await postAccount('refresh-quota', {})
+    await getJson('/plugins/agy-link/status')
+    stopStatusPollingIfIdle()
+    disposeStatusPolling()
+    assert.ok(fetchCalls >= 2)
   } finally {
-    agyModalStore.setOpen(prevOpen)
-    modalHostManager.activeId = prevActive
+    win.fetch = origFetch
+    disposeStatusPolling()
   }
 })
 

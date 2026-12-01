@@ -102,7 +102,7 @@ function handleStatus(services: HostServices, req: unknown, res: unknown): void 
           // its own click, which cleared the moment the route answered — so a
           // ~55s serial cascade showed no progress at all.
           quotaRefreshing: typeof quota?.refreshingAccounts === 'function' ? quota.refreshingAccounts() : [],
-          // Live agy-internal subagents per session (header badge). Empty when idle.
+          // Live agy-internal subagents per session (header pill). Empty when idle.
           subagents: snapshotSubagents(),
           catalog: { source: activeCat.source, count: catalogCount, lastError: activeCat.lastError ?? cat.lastError ?? null },
           // Dynamically reflects models supported by the currently active account (e.g. hides Argon when active lacks Argon)
@@ -110,7 +110,6 @@ function handleStatus(services: HostServices, req: unknown, res: unknown): void 
           accountModels,
           hiddenModels: cfg.hiddenModels,
           selectedModels: cfg.selectedModels,
-          showHeaderBadge: cfg.showHeaderBadge,
           bindings: Object.keys(store.all()).length,
           effortUnsupported: adapter.effortUnsupportedModels(),
           cacheStats: cacheMetrics.snapshot(),

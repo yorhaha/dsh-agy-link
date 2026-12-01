@@ -67,8 +67,8 @@ export interface AccountSelectionResult {
  * there is no affinity to arbitrate: the answer is that account whenever it is
  * eligible, and undefined otherwise.
  *
- * Exported because the header badge must describe the same account the
- * selection path would use.
+ * Exported because the session-view readout must describe the same account
+ * the selection path would use.
  */
 export function stickyAccount(
   deps: AccountSelectionDeps,

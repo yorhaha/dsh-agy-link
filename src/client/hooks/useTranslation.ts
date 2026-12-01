@@ -1,4 +1,4 @@
-// Locale binding hook shared by the console, the modal and the header badge.
+// Locale binding hook shared by the console, the settings block and the header pill.
 // Re-renders the mounted component whenever the host locale revision changes.
 
 import { NS, type AgyLocaleKey } from '../locales.ts';

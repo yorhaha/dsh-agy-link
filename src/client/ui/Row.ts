@@ -22,8 +22,8 @@ export function rowCaption(title: string, desc?: string): unknown {
 export function Row({ left, right, style }: RowProps): unknown {
 	return h('div', {
 		// The class is load-bearing: the phone rules in global-css target
-		// `.agy-row`, NOT `.agy-console …`. The settings modal is portaled to
-		// <body>, so console-scoped selectors never reached it.
+		// `.agy-row`, NOT `.agy-console …`. Settings also render in the native
+		// DSH surface, so console-scoped selectors never reach them.
 		className: 'agy-row',
 		style: {
 			display: 'flex',

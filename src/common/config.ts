@@ -173,7 +173,6 @@ export function resolveConfig(
     quotaViaCli: asBool(get('quotaViaCli')) ?? base.quotaViaCli,
     proxyUrl: asString(get('proxyUrl')) ?? base.proxyUrl,
     suppressAgyAutoUpdate: asBool(get('suppressAgyAutoUpdate')) ?? base.suppressAgyAutoUpdate,
-    showHeaderBadge: asBool(get('showHeaderBadge')) ?? base.showHeaderBadge,
     backgroundWakeup: asBool(get('backgroundWakeup')) ?? base.backgroundWakeup,
     backgroundWakeupTtlMinutes: asNum(get('backgroundWakeupTtlMinutes')) ?? base.backgroundWakeupTtlMinutes,
     backgroundWakeupMaxPerSession: asNum(get('backgroundWakeupMaxPerSession')) ?? base.backgroundWakeupMaxPerSession,
@@ -299,10 +298,6 @@ export function resolveConfig(
   if (env.DSH_AGY_SUPPRESS_AUTOUPDATE !== undefined) {
     const sa = asBool(env.DSH_AGY_SUPPRESS_AUTOUPDATE)
     if (sa !== undefined) cfg.suppressAgyAutoUpdate = sa
-  }
-  if (env.DSH_AGY_SHOW_HEADER_BADGE !== undefined) {
-    const shb = asBool(env.DSH_AGY_SHOW_HEADER_BADGE)
-    if (shb !== undefined) cfg.showHeaderBadge = shb
   }
   if (env.DSH_AGY_CLOAK_SYSTEM_PROMPT !== undefined) {
     const csp = asBool(env.DSH_AGY_CLOAK_SYSTEM_PROMPT)

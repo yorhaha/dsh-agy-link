@@ -115,10 +115,11 @@ test('console tabs separate accounts, models/orchestrator, features, and runtime
 	assert.ok(modelsHtml.includes(zh['section.thinkingOrchestrator']))
 	assert.ok(modelsHtml.includes(zh['config.orchestratorPlanner']))
 
-	// 3. Features tab: groups UI display
+	// 3. Features tab: the slash-command reference (the header badge switch
+	//    that used to live here is gone, so there is no UI-display card left)
 	const featuresHtml = renderToStaticMarkup(createElement('div', null, renderConsoleTabContent(baseTabProps('features'))))
-	assert.ok(featuresHtml.includes(zh['section.uiDisplay']))
-	assert.ok(featuresHtml.includes(zh['config.showHeaderBadge']))
+	assert.ok(featuresHtml.includes(zh['section.slashCommands']))
+	assert.equal(featuresHtml.includes(zh['section.execution']), false, 'runtime controls stay on their own tab')
 
 	// 4. Runtime tab: execution controls
 	const runtimeHtml = renderToStaticMarkup(createElement('div', null, renderConsoleTabContent(baseTabProps('runtime'))))
@@ -131,7 +132,7 @@ test('console tabs separate accounts, models/orchestrator, features, and runtime
 		'tab.accounts', 'tab.models', 'tab.features', 'tab.runtime',
 		'section.modelCatalog',
 		'section.thinkingOrchestrator',
-		'section.uiDisplay', 'section.execution',
+		'section.execution',
 	] as const
 	for (const dict of [zh, en, es, ptBR]) {
 		for (const k of keys) {

@@ -52,7 +52,7 @@ Bring **Google Antigravity models into DeepSeek Harness (DSH)** through the offi
 | 🎬 **Multimodal** | Images + PDF/audio/video staging (`--add-dir`), lightbox, video preview, inline `<audio>`, Mermaid, decision chips, compaction cards. |
 | 🔐 **OAuth & token import** | Zero-paste browser PKCE (`127.0.0.1:51121`) + `refresh_token`/JSON import; `NETWORK` vs `AUTH` classification and `TOS_VIOLATION` circuit breaker. |
 | ⚡ **`/a*` commands** | `/aplan` `/agoal` `/agrill` `/aboost` `/aswarm` `/ateamwork` `/aschedule` `/abrowser` `/acmd`; meta `/acompact` `/afork` `/alearn`. |
-| 🌐 **i18n & toggles** | `en` / `zh` / `es` / `pt-BR`; `<680px` drawer; `showHeaderBadge` opt-out. |
+| 🌐 **i18n** | `en` / `zh` / `es` / `pt-BR`; `<680px` drawer. |
 
 ## 📋 Requirements
 
@@ -79,7 +79,7 @@ dsh web
 /agy auth-status         # final login result
 ```
 
-Add more accounts from the **AGY (n)** badge (browser login or token import), then pick an Antigravity model in `/model`.
+Add more accounts from the **Antigravity** sidebar panel (browser login or token import), then pick an Antigravity model in `/model`.
 
 ## 🧩 `/agy` commands
 
@@ -117,7 +117,7 @@ Every key, env var and default lives in **one place**: [CONFIGURATION.md](./CONF
 1. **Persistent `agy acp` default, CLI (`-p`) fallback:** each turn (incl. `isAux`) reuses `agy acp` stdio processes (ephemeral aux sessions `session/close` on settlement; pre-stream failures fall back to `agy -p`).
 2. **Single-account credential lease:** uses the system `agy` sign-in and system keychain; Windows leases the slot by identity so same-account sessions run concurrently.
 3. **CLI-first quota & pooled failover:** `agy -p /usage` preferred, `retrieveUserQuotaSummary` fallback; 429/quota/region/auth classified per family — cool down, rotate, or retry.
-4. **Aux routes:** translation, titles, goal derivation ride the same pool via dedicated `purpose` without polluting a binding.
+4. **Aux routes:** compaction, session titles and image generation ride the same pool via dedicated `purpose` without polluting a binding.
 
 ## ❓ FAQ
 

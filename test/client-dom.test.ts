@@ -39,8 +39,6 @@ import { disposeStatusPolling, publishStatusSnapshot } from '../src/client/statu
 import { QuestionCardBody } from '../src/client/toolview/question-card.ts';
 import { clearExpandedToolBlockKeysForTest, expandToolBlockKeyForTest } from '../src/client/toolview/toggle.ts';
 import { AgyCodeToolView, AgyRunCodeToolView, runCodeModel } from '../src/client/toolview/run-code-view.ts';
-import { createSessionStatus } from '../src/client/sections/SessionStatus.ts';
-import { defaultPoolData } from '../src/common/pool-types.ts';
 
 const createElement = (React as { createElement: (type: unknown, props?: unknown) => unknown }).createElement;
 const GLOBAL_KEYS = [
@@ -133,19 +131,15 @@ beforeEach(() => {
 	setScrollActiveForTest(false);
 	setOverlaySuspended(false);
 	installDom();
-	// Every test starts with both UI affordances visible; the shared status
-	// snapshot is module-level state that must not leak between cases.
-	publishStatusSnapshot({ showHeaderBadge: true });
+	// The shared status snapshot is module-level state: start every case from
+	// a clean, empty snapshot so one test cannot leak into the next.
+	publishStatusSnapshot({});
 });
 
 afterEach(() => {
 	disposeStatusPolling();
 	restoreDom();
 });
-
-function track(dispose: () => void): void {
-	disposers.push(dispose);
-}
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -837,18 +831,6 @@ test('decisions: insertTextIntoChatComposer handles textarea and contenteditable
 	assert.equal(insertTextIntoChatComposer('world'), true);
 	assert.ok((editable.textContent ?? '').includes('world'));
 	assert.equal(insertTextIntoChatComposer(''), false);
-});
-
-test('session status header badge: hidden when showHeaderBadge=false and restored live (issue #105)', async () => {
-	publishStatusSnapshot({ showHeaderBadge: false, pool: defaultPoolData() });
-	const locale = { subscribe: () => () => {}, bind: () => (k: string) => k };
-	const AgySessionStatus = createSessionStatus(locale as never, () => null);
-	const { container, root } = await mount(createElement(AgySessionStatus as never));
-	assert.equal(container.querySelector('.agy-session-status-btn'), null, 'header button must be hidden when showHeaderBadge=false');
-
-	await act(async () => { publishStatusSnapshot({ showHeaderBadge: true, pool: defaultPoolData() }); await Promise.resolve(); });
-	assert.ok(container.querySelector('.agy-session-status-btn'), 'header button restored when showHeaderBadge=true');
-	await act(() => { root.unmount(); });
 });
 
 test('openInRightSidebar: opens file in DSH native right sidebar with relativized path and line options', () => {

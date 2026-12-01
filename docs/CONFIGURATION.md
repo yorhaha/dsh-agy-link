@@ -107,14 +107,6 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `auxNeutralWorkspace` | `DSH_AGY_AUX_NEUTRAL_WORKSPACE` | `true` | Run auxiliary/side-channel turns (title, compaction) in a clean neutral cwd instead of leaking the user workspace |
 | `respectExternalSignIn` | `—` | `false` | Preserve a newer external standalone AGY sign-in in the Windows credential slot instead of overwriting it (#145) |
 
-## Client UI visibility (issue #105)
-
-| Key | Environment | Default | Description |
-| --- | --- | --- | --- |
-| `showHeaderBadge` | `DSH_AGY_SHOW_HEADER_BADGE` | `true` | Show the AGY status badge in the header; `false` hides it (console still reachable from Settings). ≤680 px hides the label, keeps the dot. |
-
-Opt-out (only an explicit `false` hides); changes apply on the next 3 s status poll without reload.
-
 ## Diagnostics
 
 | Key | Environment | Default | Description |

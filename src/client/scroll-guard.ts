@@ -42,11 +42,12 @@ export function isScrollActive(): boolean {
 }
 
 /**
- * Suspend every overlay scanner while a modal/overlay owns the screen.
+ * Suspend every overlay scanner while an overlay (settings surfaces, lightbox)
+ * owns the screen.
  *
  * Opening the Antigravity console must freeze the conversation behind it: any
  * DOM the scanners inject while the panel composites on top becomes visible
- * flashing, and the modal's own periodic re-renders keep waking the global
+ * flashing, and the overlay's own periodic re-renders keep waking the global
  * observers. On resume we fire the settle listeners once so scanners catch up
  * on anything that changed while they were held back.
  */
