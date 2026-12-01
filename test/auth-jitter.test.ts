@@ -14,9 +14,11 @@ import test from 'node:test'
 import {
   Err,
   isAuthoritativeAuthError,
+  isTransportFailure,
   looksLikeAuthFailure,
   looksLikeAuthVerificationJitter,
   looksLikeNetworkError,
+  shouldMarkAuthRequired,
 } from '../src/common/types.ts'
 import { AUTH_CONFIRM_STRIKES } from '../src/common/pool-types.ts'
 import { AccountPoolManager } from '../src/host/pool.ts'
@@ -52,6 +54,16 @@ test('looksLikeAuthVerificationJitter: keyring timeout / userinfo transport fail
 test('looksLikeAuthVerificationJitter: genuine sign-out log (no keyring activity) is NOT jitter', () => {
   assert.equal(looksLikeAuthVerificationJitter(SIGNOUT_LOG), false)
   assert.equal(looksLikeAuthVerificationJitter(''), false)
+})
+
+test('isTransportFailure: a genuine sign-out is AUTH, not NETWORK (upstream v0.6.112 / #237)', () => {
+  const banner = 'Authentication required. Please visit the URL to log in:'
+  // The bare banner line is byte-identical for a sign-out and for a keyring
+  // validation that missed its window, so it cannot decide the class.
+  assert.equal(looksLikeNetworkError('Print mode: silent auth failed'), false)
+  assert.equal(isTransportFailure({ rawErrText: banner, runLogText: SIGNOUT_LOG }), false, 'sign-out log has no transport evidence')
+  assert.equal(isTransportFailure({ rawErrText: banner, runLogText: JITTER_LOG }), true, 'the keyring timeout still reads as transport')
+  assert.equal(shouldMarkAuthRequired('AUTH', 'Print mode: silent auth failed'), true, 'the account must be marked for re-login')
 })
 
 test('looksLikeAuthVerificationJitter: an authoritative token error always wins over jitter', () => {
