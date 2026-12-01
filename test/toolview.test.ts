@@ -39,6 +39,33 @@ test('mirrorCardModel: run_command -> terminal card with command and output', ()
   assert.equal(m.output, 'a.txt\nb.txt')
 })
 
+test('mirrorCardModel: the agy status envelope never reaches the card body', () => {
+  // agy wraps every result in `Created At / Completed At / Command exited …`
+  // and prefixes the real output with `Command output:`. The collapsed preview
+  // used to show `Created At: …` instead of the command's first output line
+  // (upstream v0.6.105).
+  const envelope = [
+    'Created At: 2026-11-26T19:35:10+08:00',
+    'Completed At: 2026-11-26T19:35:16+08:00',
+    'Command exited with code 1.',
+    '',
+    'Command output:',
+    'fatal: not a git repository',
+  ].join('\n')
+  const m = mirrorCardModel(
+    settled({
+      args: { run: 'r1', step: 3, tool: 'run_command', input: { CommandLine: 'git status' } },
+      content: [envelope],
+    }),
+  )
+  assert.equal(m.kind, 'terminal')
+  const output = m.output ?? ''
+  assert.ok(!output.startsWith('Created At'), output)
+  assert.ok(output.startsWith('fatal: not a git repository'), output)
+  assert.ok(output.includes('[exit code 1]'), 'the envelope exit code survives as a note')
+  assert.equal(previewLine(m), 'fatal: not a git repository')
+})
+
 test('mirrorCardModel: write_to_file -> diff card with path and content', () => {
   const m = mirrorCardModel(
     settled({
