@@ -61,11 +61,10 @@ test('EventMapper consumes a ToolProjection instead of a host callback', () => {
   const mapper = new EventMapper({ runId: 'run-projection', cutOnTool: true, toolProjection: projection })
 
   const before = mapAll(mapper, [activeStep])
-  const reasoning = before
-    .filter((chunk): chunk is Extract<StreamChunk, { type: 'reasoning-delta' }> => chunk.type === 'reasoning-delta')
-    .map((chunk) => chunk.text)
-    .join('')
-  assert.match(reasoning, /agy tool running: run_command/)
+  // An ACTIVE step is silent: it used to append a `[agy tool running: …]` note
+  // to the reasoning block, which was stored as model thinking and replayed on
+  // every later turn (upstream v0.6.105).
+  assert.equal(before.length, 0, 'an ACTIVE step produces no chunks of its own')
 
   live = false
   const after = mapAll(mapper, [
