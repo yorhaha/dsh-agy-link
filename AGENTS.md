@@ -1,36 +1,52 @@
-# Agent Guidelines for dsh-agy-link
+## 通用原则
 
-## ⚡ 两级双环测试原则（对齐 academic-agent）
+### 1. 只在系统边界校验
+外部数据不可信，必须严格校验：用户输入、HTTP 请求、文件、环境变量、数据库读取结果、第三方 API 返回值。
+数据通过边界后，内部函数之间应当互相信任，不要逐层重复检查同样的条件。在内部函数写参数检查之前，先确认上游是否已经保证了它。
 
-> ⚠️ **严禁在日常编码与 TDD 循环中直接运行全量测试套件**！全量测试套件包含 1,100+ 项用例，日常开发必须遵循两级双环测试：
+### 2. 用类型表达约束，而不是运行时判断
+遵循“解析，而不是验证”（Parse, don't validate）：在边界处把原始数据一次性转换为可信的结构化类型，之后直接使用，不再怀疑。
+只有值确实可能缺失时才允许为空，并在类型上明确标出。
 
-1. **内环（TDD 极速环，0.3 ~ 2 秒，日常开发必用）**：
-   - 自动基于 Git 变更精准执行关联测试：`npm run test:fast`（或 `node scripts/fast-test.mjs`）
-   - 指定模块关键字秒级直跑：`npm run test:fast -- <name>`（例如 `node scripts/fast-test.mjs models`、`node scripts/fast-test.mjs warmup`）
-   - 单文件直跑：`node --experimental-transform-types --test test/xxx.test.ts`
-2. **外环（全量回归门禁，仅提 PR 前）**：
-   - 全量回归测试：`npm test`（或带覆盖率门禁的 `npm run test:coverage`）
+### 3. 不可能发生的情况，让它尽早暴露
+只有程序有 bug 才会出现的状态，应当直接报错（断言、抛异常、panic）。不要为它编写默认值替换、静默跳过或“优雅降级”，这些做法会把 bug 推迟到更远、更难排查的地方。
 
----
+### 4. 克制地处理错误
+- 只在明确知道如何恢复的地方处理错误，并且只处理具体的错误类型。
+- 处理不了就向上传递，由顶层统一处理（记录日志、返回错误响应）。
+- 禁止吞掉错误。
+- 不要在每一层都捕获再重新抛出，除非确实补充了有用的上下文。
 
-## 🛠️ Project Architecture & Constraints
+### 5. 不为想象中的需求写代码（YAGNI）
+- 只实现当前需求明确要求的功能，不预留“将来可能用到”的参数、配置项、扩展点。
+- 只有一种实现时，不引入接口、工厂、策略模式等间接层。
+- 同样的逻辑出现第三次再考虑抽象。
+- 优先选择最直接的写法，而不是“最灵活”的写法。
 
-- **Engine & Bridge**: `dsh-agy-link` bridges Google Antigravity (`agy` CLI) into DeepSeek Harness (DSH).
-- **Tool Mirroring**: Tools executed by agy are mirrored as native DSH tool cards via `agy_tool` dispatched inside `run_code`.
-- **Idle Activity Watchdog**: Timeout management uses an activity-based idle watchdog (`refreshWatchdog`), rearming on stdout/stderr data, with a generous print-mode budget passed to the agy CLI.
-- **Protocol Fidelity**: Maintain lossless JSON chunks (no undefined properties), accurate reasoning annotations, and resilient event mapping across multi-turn continuations.
+### 6. 用测试建立信心
+担心某个输入会出问题时，优先写测试覆盖它，而不是在业务代码里加判断。
 
----
+### 7. 写检查或抽象前先自问
+- 这个情况现实中真的会发生吗？由谁触发？
+- 发生时，我的处理比直接报错更好吗？
+- 上游是否已经保证过这个条件？
+- 这个抽象现在是否至少有两个真实使用者？
+答不上来，就不要写。
 
-## 🔁 Fork PR CI（维护者必读）
+### 8. 例外：这些地方应当更谨慎
+- 涉及金钱、权限、安全、数据删除等不可逆操作
+- 公开库或 SDK 的对外接口（调用方不受你控制）
+- 与不稳定的外部服务交互（需要超时、重试、降级）
+这些地方可以适当加强防御，但内部代码仍然避免重复检查。
 
-GitHub 默认对 **outside collaborator / first-time contributor** 的 fork PR 暂停 workflow，状态为 `action_required`，界面上看起来像 “no checks / UNSTABLE”，其实只是在等人点批准。
+## UI设计规范
 
-维护者处理新 PR 时：
+我希望它能像 Linear 官网或 Apple 备忘录一样，拥有近乎极致的完成度：目标纯粹、 架构简洁、设计克制、实现精炼。
 
-1. 打开 PR → Checks（或 Actions 列表）→ **Approve and run**。
-2. 或 CLI：`gh run list --event pull_request` 找到 `action_required` 的 run，然后  
-   `gh api -X POST repos/amlyczz/dsh-agy-link/actions/runs/<id>/approve`。
-3. 批准后 CI 会跑 `check` + `build` + `test`；全部 `success` 才是可合并信号。
+删掉所有口号式文案、辅助说明和次要标签。如果一个界面必须依赖这些文字才能让用户理解，那就应该重新设计布局，让界面本身清晰直观、不言自明。
 
-此策略只能在仓库 Settings → Actions → General 里调整，没有公开 API 可关。CI 不读 secrets（`permissions: contents: read`），批准即代表允许在 GitHub-hosted runner 上执行该 PR 的未信任代码。
+每一个设计与技术决策，都应该同时提升用户体验(UX)、开发者体验(DX)和AI Agent 体验(AX),并且不能破坏任何现有功能。
+
+配色：整理页面中使用的颜色，优先沿用已有品牌色和配色规范。如果还没有完整的配色方案，可以参考 Radix Colors，按背景、文字、边框和交互状态选择对应颜色。同类元素尽量使用一致的配色。
+
+装饰：检查页面里的圆角、阴影，尤其是卡片左侧的彩色线条，减少没有明确用途的装饰。同类组件使用一致的圆角。阴影可以用来区分弹窗、下拉菜单等浮层，不必给每张卡片都加。色条如果用于表示状态或分类，可以保留。
