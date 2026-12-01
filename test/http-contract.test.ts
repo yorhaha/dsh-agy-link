@@ -588,6 +588,16 @@ test('/config is POST-only and validates keys before writing', async () => {
     assert.deepEqual(writes.at(-1), [key, value])
   }
 
+  // A reset-wait cap of 0 is meaningful (fail fast), not a typo: the route must
+  // accept it and reject only negatives.
+  const noWait = await invoke(route, fakeReq('POST', '/', { key: 'poolResetWaitMs', value: 0 }))
+  assert.equal(noWait.status(), 200, 'cap 0 must be settable')
+  assert.deepEqual(writes.at(-1), ['poolResetWaitMs', 0])
+  const negativeWait = await invoke(route, fakeReq('POST', '/', { key: 'poolResetWaitMs', value: -1 }))
+  assert.equal(negativeWait.status(), 400)
+  assert.deepEqual(negativeWait.json(), { error: 'poolResetWaitMs must be a number of milliseconds >= 0' })
+  assert.equal(pickerEvents, 1, 'the reset-wait cap is not a picker event')
+
   // issue #131: ticking a subset changes the picker contents too.
   const selected = await invoke(route, fakeReq('POST', '/', { key: 'selectedModels', value: ['gemini-3.7-flash'] }))
   assert.equal(selected.status(), 200)

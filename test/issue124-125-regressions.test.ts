@@ -194,7 +194,9 @@ test('issue #125: an all-model-mismatch failure heals with ONE quota refresh, th
       store: { all: () => ({}), delete: () => {} } as never,
       refreshQuota: async () => { refreshed += 1 },
     },
-    cfg: { ...defaultConfig(), autoFallbackModel: false },
+    // The 30s countdown is the point: the reset wait must not turn this
+    // self-heal assertion into a 30-second sleep (upstream set the same cap).
+    cfg: { ...defaultConfig(), autoFallbackModel: false, poolResetWaitMs: 0 },
     model: 'gemini-4-hydrogen',
     isAux: false,
     sessionKey: 's1',

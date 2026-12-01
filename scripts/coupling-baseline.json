@@ -30,7 +30,7 @@
       "onQuotaExhausted": 4
     },
     "src/host/adapter.ts": {
-      "avoidAccountIds": 2,
+      "avoidAccountIds": 1,
       "setCatalog": 1
     },
     "src/host/pool-auth.ts": {
@@ -68,6 +68,9 @@
     },
     "src/provider/quota-failover.ts": {
       "onQuotaExhausted": 1
+    },
+    "src/provider/session-selection.ts": {
+      "avoidAccountIds": 1
     },
     "src/provider/span.ts": {
       "canCutOnTool": 1

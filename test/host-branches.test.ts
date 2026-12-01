@@ -357,6 +357,8 @@ test('account-selection: cross-family fallback picks anthropic when google is ex
 })
 
 test('account-selection: a short reset is waited out, then the account is re-picked', async () => {
+  // The bounded wait under `poolResetWaitMs`; the cap is explicit so the case
+  // cannot depend on the shipped default.
   const a = account('acc_late')
   let n = 0
   const { pool } = selPool({
@@ -368,7 +370,7 @@ test('account-selection: a short reset is waited out, then the account is re-pic
     },
   })
   const { deps } = selectionDeps(pool)
-  const out = await selectSessionAccount({ deps, cfg: cfgSelect(), model: 'gemini-3.8-flash', isAux: false, sessionKey: 's1' })
+  const out = await selectSessionAccount({ deps, cfg: cfgSelect({ poolResetWaitMs: 5_000 }), model: 'gemini-3.8-flash', isAux: false, sessionKey: 's1' })
   assert.equal(out.account?.id, 'acc_late')
 })
 
@@ -465,11 +467,11 @@ test('account-selection: error reasons — explainIneligibility fallback and lon
     select: () => null,
     eligible: () => false,
     withExplain: false,
-    countdown: 30_000, // > 20s: waitForShortReset bails immediately
+    countdown: 30_000, // a long reset: with the wait disabled it must report, not park
     withAvailable: false, // forces the getEarliestResetCountdown fallback
     resetCountdown: null,
   })
-  const { message } = await expectUnavailable(pool)
+  const { message } = await expectUnavailable(pool, cfgSelect({ poolResetWaitMs: 0 }))
   assert.match(message, /in cooldown/)
   assert.doesNotMatch(message, /earliest reset/)
 })

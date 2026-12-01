@@ -91,6 +91,7 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | --- | --- | --- | --- |
 | `proxyUrl` | `DSH_AGY_PROXY_URL` | `''` | Global proxy for agy processes; per-account proxies take precedence |
 | `quotaPollIntervalMs` | `DSH_AGY_QUOTA_POLL_INTERVAL_MS` | `3600000` | Background quota poll interval (minimum 60 s) |
+| `poolResetWaitMs` | `DSH_AGY_POOL_RESET_WAIT_MS` | `900000` | Longest a call waits for a drained account's next quota/cooldown reset before failing with the real state; further resets fail fast. `0` restores fail-fast. |
 | `quotaViaCli` | `DSH_AGY_QUOTA_VIA_CLI` | `true` | Prefer the CLI for quota queries. The CLI is only spawned once the token has ≥2 min of life left (refreshed up front otherwise); else that round uses the REST quota endpoint. |
 | `suppressAgyAutoUpdate` | `DSH_AGY_SUPPRESS_AUTOUPDATE` | `true` on Windows, `false` elsewhere | Refresh agy's update-check timestamp before every spawn to stop the `--bg-updater` console flash chain |
 

@@ -169,6 +169,7 @@ export function resolveConfig(
     logRetentionDays: asNum(get('logRetentionDays')) ?? base.logRetentionDays,
     disableTelemetry: asBool(get('disableTelemetry')) ?? base.disableTelemetry,
     quotaPollIntervalMs: asNum(get('quotaPollIntervalMs')) ?? base.quotaPollIntervalMs,
+    poolResetWaitMs: asNum(get('poolResetWaitMs')) ?? base.poolResetWaitMs,
     quotaViaCli: asBool(get('quotaViaCli')) ?? base.quotaViaCli,
     proxyUrl: asString(get('proxyUrl')) ?? base.proxyUrl,
     suppressAgyAutoUpdate: asBool(get('suppressAgyAutoUpdate')) ?? base.suppressAgyAutoUpdate,
@@ -284,6 +285,11 @@ export function resolveConfig(
   if (env.DSH_AGY_QUOTA_POLL_INTERVAL_MS) {
     const q = asNum(env.DSH_AGY_QUOTA_POLL_INTERVAL_MS)
     if (q && q >= 60_000) cfg.quotaPollIntervalMs = q
+  }
+  if (env.DSH_AGY_POOL_RESET_WAIT_MS) {
+    const w = asNum(env.DSH_AGY_POOL_RESET_WAIT_MS)
+    // 0 is meaningful here (fail fast), so the guard is >= 0 rather than truthy.
+    if (w !== undefined && w >= 0) cfg.poolResetWaitMs = w
   }
   if (env.DSH_AGY_QUOTA_VIA_CLI !== undefined) {
     const qvc = asBool(env.DSH_AGY_QUOTA_VIA_CLI)

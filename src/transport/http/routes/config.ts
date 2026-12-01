@@ -46,6 +46,12 @@ function validateConfigValue(key: string, value: unknown): string | null {
       ? null
       : 'quotaPollIntervalMs must be a number of milliseconds >= 60000'
   }
+  if (key === 'poolResetWaitMs') {
+    // 0 means "never park on a reset", so it is valid rather than a mistake.
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0
+      ? null
+      : 'poolResetWaitMs must be a number of milliseconds >= 0'
+  }
   if (key === 'agySettings') {
     if (typeof value !== 'string') return 'agySettings must be a string'
     const trimmed = value.trim()
@@ -80,7 +86,7 @@ function handleConfig(services: HostServices, req: unknown, res: unknown): void 
           'orchestratorPlannerModel', 'orchestratorPlannerEffort', 'orchestratorExecutorModel', 'orchestratorExecutorEffort',
           'askTool', 'workspaceRoot', 'hiddenModels',
           'showHeaderBadge', 'selectedModels',
-          'quotaPollIntervalMs',
+          'quotaPollIntervalMs', 'poolResetWaitMs',
         ]
         if (!allowed.includes(key)) {
           sendJson(res as RawRes, 400, { error: 'key not settable' })
