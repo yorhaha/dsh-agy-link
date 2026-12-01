@@ -4,6 +4,7 @@ import { MIRROR_TOOL_RELOAD_NOTICE } from '../../common/mirror-error.ts';
 import { isError, isSettled, isTransientMirrorToolNotFound } from './args.ts';
 import { mirrorCardModel } from './card-model.ts';
 import { CardBody } from './card-bodies.ts';
+import { rowLeading, toolCardShell } from './card-shell.ts';
 import { cls, diffStat, displaySummary, displayTitle, previewLine, tr } from './format.ts';
 import { IconChevronDownOutline14, toolIconFor } from './icons.ts';
 import { hx } from './runtime.ts';
@@ -41,13 +42,6 @@ export function AgyMirrorToolView(props: AgyToolViewProps): unknown {
 		}
 	};
 
-	const leading = open
-		? h('span', { className: 'agy-tv-chevron-open' }, IconChevronDownOutline14(14))
-		: h('span', { className: 'agy-tv-leading' },
-			h('span', { className: 'agy-tv-icon-idle' }, toolIconFor(model.kind, 14)),
-			h('span', { className: 'agy-tv-chevron-hover' }, IconChevronDownOutline14(14)),
-		);
-
 	const summaryNode = hasFileLink
 		? h('button', {
 			type: 'button',
@@ -60,42 +54,20 @@ export function AgyMirrorToolView(props: AgyToolViewProps): unknown {
 			title: summary,
 		}, summary);
 
-	const header = h('div', {
-		className: 'agy-tv-row',
-		role: 'button',
-		tabIndex: 0,
-		'aria-expanded': open,
-		onClick: (e: { stopPropagation: () => void }) => {
-			e.stopPropagation();
-			setOpen();
-		},
-		onKeyDown: (e: { key: string; preventDefault: () => void }) => {
-			if (e.key === 'Enter' || e.key === ' ') {
-				e.preventDefault();
-				setOpen();
-			}
-		},
-		title: inspect !== undefined
-			? (open ? tr(t, 'tv.hint.collapseInspect', 'Click to collapse · right-click to inspect') : tr(t, 'tv.hint.expandInspect', 'Click to expand · right-click to inspect'))
-			: (open ? tr(t, 'tv.hint.collapse', 'Click to collapse') : tr(t, 'tv.hint.expand', 'Click to expand')),
-		onContextMenu: inspect !== undefined ? (e: { preventDefault: () => void }) => { e.preventDefault(); inspect(); } : undefined,
-	},
-		leading,
-		h('span', { className: 'agy-tv-title' }, title),
-		h('span', { className: 'agy-tv-sep', 'aria-hidden': true }),
-		summaryNode,
-		...(stat !== null ? [h('span', { key: 'stat', className: 'agy-tv-diff-stat' }, stat)] : []),
-		...(preview !== undefined ? [h('span', { key: 'prev', className: 'agy-tv-preview', title: preview }, preview)] : []),
-	);
-
-	return h('div', {
-		className: cls('agy-tv-root', open && 'agy-tv-open'),
-		'data-state': state,
-		'data-kind': model.kind,
-	},
-		header,
-		...(open ? [h('div', { key: 'wrap', className: 'agy-tv-body-wrap' },
-			h(CardBody, { model, openFile, cwd, home, inspect, t })
-		)] : [])
-	);
+	return toolCardShell({
+		open,
+		setOpen,
+		state,
+		kind: model.kind,
+		leading: rowLeading(open, toolIconFor(model.kind, 14), IconChevronDownOutline14(14)),
+		title,
+		summary: summaryNode,
+		trailing: [
+			...(stat !== null ? [h('span', { key: 'stat', className: 'agy-tv-diff-stat' }, stat)] : []),
+			...(preview !== undefined ? [h('span', { key: 'prev', className: 'agy-tv-preview', title: preview }, preview)] : []),
+		],
+		...(inspect !== undefined ? { inspect } : {}),
+		...(t !== undefined ? { t } : {}),
+		body: h(CardBody, { model, openFile, cwd, home, inspect, t }),
+	});
 }

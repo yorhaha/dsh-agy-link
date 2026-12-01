@@ -12,7 +12,6 @@ import {
   isTerminalAuthError,
   type AccountPoolData,
   type ManagedAccount,
-  type ModelFamily,
 } from '../../common/pool-types.ts'
 import { deriveAuthVerdict, type AuthEvidence, type AuthStateView, type AuthVerdict } from './evidence.ts'
 

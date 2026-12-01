@@ -12,7 +12,6 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import {
-  Err,
   isAuthoritativeAuthError,
   isTransportFailure,
   looksLikeAuthFailure,

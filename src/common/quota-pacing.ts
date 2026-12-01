@@ -1,9 +1,6 @@
 // Pure quota burn-rate & pacing math shared by the scheduler (domain) and UI
 // quota bars (client). Lives in common/ so client/* stays 100% host-free.
 
-export const FIVE_HOUR_WINDOW_MS = 5 * 3_600_000
-export const WEEKLY_WINDOW_MS = 7 * 24 * 3_600_000
-
 export type QuotaPaceStatus =
   | 'unknown'
   | 'unactivated'

@@ -1,5 +1,6 @@
 // Verify the durable primary credential store and report pool corruption.
-import { readPrimaryCredential, findDuplicateCredentialIdentities, parseCredentialDoc } from '../src/host/credential-slot.ts'
+import { readPrimaryCredential, findDuplicateCredentialIdentities } from '../src/host/credential-slot.ts'
+import { parseCredentialDoc } from '../src/domain/credentials/docs.ts'
 import { AccountPoolManager } from '../src/host/pool.ts'
 import { agyFetch } from '../src/host/net.ts'
 import { homedir } from 'node:os'

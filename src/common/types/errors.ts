@@ -1,8 +1,6 @@
 // Stable error codes surfaced by the adapter, plus the context-window and
 // thought-signature sentinels shared with the parser.
 
-/** Sentinel used to bypass Google Cloud 400 INVALID_ARGUMENT when function calls lack a thought signature. */
-export const SKIP_THOUGHT_SIGNATURE = 'skip_thought_signature_validator'
 
 /**
  * Recognize context-overflow and token limit exceeded errors from Google Antigravity / agy CLI.

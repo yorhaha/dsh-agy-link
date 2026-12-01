@@ -79,8 +79,6 @@ export function isolatedHomeEnv(dir: string): Record<string, string> {
  */
 export const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1'] as const
 
-const NO_PROXY_KEYS = ['NO_PROXY', 'no_proxy'] as const
-
 /** Append the loopback entries to whatever NO_PROXY the operator already set. */
 export function ensureLoopbackNoProxy(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const current = (env.NO_PROXY ?? env.no_proxy ?? '').trim()

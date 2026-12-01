@@ -1,8 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
 import { unwrapGoKeyringPayload } from '../src/runtime/agy/keychain.ts'
 
 test('unwrapGoKeyringPayload decodes go-keyring-base64 and preserves plain JSON', () => {

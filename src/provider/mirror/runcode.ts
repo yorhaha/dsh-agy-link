@@ -16,9 +16,6 @@ export function buildMirrorRunCode(
   brief?: string,
 ): { code: string; description: string } {
   const invocation = JSON.stringify({ run: runId, step: eventIndex })
-  const label = brief !== undefined && brief !== ''
-    ? brief
-    : toolName
   return {
     code:
       '// dsh-agy-link mirror: replay recorded agy tool step ' +

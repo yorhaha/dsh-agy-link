@@ -3,7 +3,7 @@ import type { CommandResult } from '@deepseek-ai/dsh-commands'
 import { err, ok, type CommandContext, type CommandDeps } from './shared.ts'
 
 export async function handleAuth(deps: CommandDeps, ctx: CommandContext): Promise<CommandResult> {
-  const { sub, arg, parts, raw } = ctx
+  const { sub, parts, raw } = ctx
 
   if (sub === 'auth') {
     const flow = deps.poolAuth?.()

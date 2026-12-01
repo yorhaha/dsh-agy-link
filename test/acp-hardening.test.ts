@@ -45,32 +45,6 @@ async function cleanupDir(dir: string): Promise<void> {
   }
 }
 
-
-type MockMode = 'chat' | 'empty-proxy' | 'empty-auth' | 'banner'
-
-function acpBin(mode: MockMode): string {
-  return FIXTURE + ' ' + mode
-}
-
-function spawnAcp(dir: string, mode: MockMode, logFile?: string): AcpProcess {
-  const saved = process.env.MOCK_ACP_MODE
-  process.env.MOCK_ACP_MODE = mode
-  try {
-    return new AcpProcess({
-      bin: FIXTURE,
-      cwd: dir,
-      permissionMode: 'auto',
-      sandbox: false,
-      env: { ...process.env, MOCK_ACP_MODE: mode },
-      ...(logFile === undefined ? {} : { logFile }),
-      preemptAutoUpdate: false,
-    })
-  } finally {
-    if (saved === undefined) delete process.env.MOCK_ACP_MODE
-    else process.env.MOCK_ACP_MODE = saved
-  }
-}
-
 function attemptDeps(overrides: Partial<AttemptDeps> = {}): AttemptDeps {
   return {
     acquire: async () => () => {},

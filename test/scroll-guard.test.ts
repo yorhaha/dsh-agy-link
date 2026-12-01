@@ -4,7 +4,6 @@ import {
 	isScrollActive,
 	setScrollActiveForTest,
 	onScrollSettle,
-	ensureScrollListener,
 	disposeScrollListener,
 	setOverlaySuspended,
 	isOverlaySuspended,

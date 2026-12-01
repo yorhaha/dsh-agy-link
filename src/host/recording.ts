@@ -484,9 +484,6 @@ export class RunRecording {
   }
 }
 
-/** Full-args resolver injected into RunRecording (set in RunRegistry.create). */
-export type FullArgsResolver = (eventIndex: number) => Promise<Record<string, unknown> | null>
-
 const MAX_RETAINED_RUNS = 8
 
 /**

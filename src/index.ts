@@ -38,9 +38,9 @@ export const inject = ['llm', 'commands']
 export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): void {
   const services = createHostServices(ctx, entryConfig)
   const {
-    getConfig, log, bin, version, store, pool, quota, catalog, auth, poolAuth, runs,
-    adapter, acpPool, setOverride, notifyPicker, readEffortUnsupported, rememberEffortUnsupported,
-    sessionsSvc, mediaDir, bridgeState, webServerPort,
+    getConfig, log, bin, pool, quota, catalog, auth, poolAuth, runs,
+    adapter, acpPool, notifyPicker, readEffortUnsupported, rememberEffortUnsupported,
+    mediaDir, bridgeState, webServerPort,
   } = services
 
   observeBridgeAssemblies(ctx, services.bridgeSteps)

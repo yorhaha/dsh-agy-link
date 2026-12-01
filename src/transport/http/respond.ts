@@ -11,10 +11,6 @@ export type StatusWriter = {
   writeHead(status: number, headers: Record<string, string>): unknown
   end(body?: unknown): unknown
 };
-export type RawReq = {
-  method?: string
-  on(event: string, cb: (chunk: Buffer) => void): unknown
-};
 export type RawRes = StatusWriter;
 export type WebServerLike = {
   port?: number;

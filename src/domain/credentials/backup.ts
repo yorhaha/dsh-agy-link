@@ -54,16 +54,6 @@ export function saveCredentialBackup(file: string, raw?: string): boolean {
   }
 }
 
-/** Compatibility alias for saveCredentialBackup. */
-export function updateCredentialBackup(file: string, raw: string, _previousRaw?: string): boolean {
-  return saveCredentialBackup(file, raw)
-}
-
-/** Pass-through compatibility wrapper (no file locks needed with atomic COPYFILE_EXCL). */
-export function withCredentialFileLock<T>(_file: string, action: () => T): T {
-  return action()
-}
-
 /**
  * Read account credential. If the file was removed or corrupted, restore it from .bak.
  * Ordinary reads never take locks, create directories, or write to disk.

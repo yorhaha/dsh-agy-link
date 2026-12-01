@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { resolveConfig } from '../src/common/config.ts'
 import { defaultConfig } from '../src/common/types.ts'
 import { ensureIsolatedKeychain, isolatedHomeEnv, openAccountTerminal, proxyEnvFor, purgeStaleIsolatedKeychain, repairMacSystemKeychain, startAgyProcess } from '../src/host/runner.ts'
-import { detectSystemProxy, invalidateProxyCache, parseMacScutilProxy, parseWindowsProxyServer } from '../src/host/wincred.ts'
+import { parseMacScutilProxy, parseWindowsProxyServer } from '../src/host/wincred.ts'
 
 test('proxyEnvFor maps one URL onto all six proxy vars', () => {
   assert.deepEqual(proxyEnvFor(undefined), {})

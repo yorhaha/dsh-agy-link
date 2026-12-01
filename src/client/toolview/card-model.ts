@@ -5,7 +5,7 @@ import { isImageFile } from '../images.ts';
 import { extractImagePathsFromText, mirrorInfo, num, parsedArgsRaw, pick, resultText } from './args.ts';
 import { classifyExtendedCard } from './extended-model.ts';
 import { relativize } from './format.ts';
-import type { CardKind, MirrorCardModel, ToolBlock } from './types.ts';
+import type { MirrorCardModel, ToolBlock } from './types.ts';
 
 const TERMINAL_TOOLS = new Set(['run_command', 'bash', 'execute_command', 'ops_bash', 'sh', 'shell']);
 const DIFF_TOOLS = new Set(['replace_file_content', 'edit_file', 'replace_in_file', 'edit', 'write_to_file', 'write_file', 'create_file']);

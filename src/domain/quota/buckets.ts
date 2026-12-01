@@ -4,8 +4,6 @@
 import type { FamilyQuotaInfo } from '../../common/pool-types.ts'
 export {
   computeQuotaPacing,
-  FIVE_HOUR_WINDOW_MS,
-  WEEKLY_WINDOW_MS,
   type QuotaPaceStatus,
   type QuotaPacing,
 } from '../../common/quota-pacing.ts'

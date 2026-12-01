@@ -6,7 +6,6 @@
 // this module has no host dependency of its own.
 import type { ManagedAccount } from '../../common/pool-types.ts'
 import {
-  credentialFingerprint,
   parseCredentialDoc,
   readPrimaryCredentialAt,
   readTokenFileRaw,

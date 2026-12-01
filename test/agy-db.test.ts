@@ -3,13 +3,10 @@ import assert from 'node:assert/strict'
 import { readFullToolArgs, readStepThoughts, extractStepThoughts, clearAgyDbCache, isSafeConversationId, findConversationDb, conversationsDirCandidates, __setAgyDbDirForTest, __setNodeSqliteQueryForTest } from '../src/host/agy-db.ts'
 
 import { join } from 'node:path'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { spawnSync } from 'node:child_process'
 
-const execFileAsync = promisify(execFile)
 
 function encodeVarint(n: number): Buffer {
   const bytes: number[] = []

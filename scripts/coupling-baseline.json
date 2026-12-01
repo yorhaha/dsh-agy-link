@@ -66,9 +66,6 @@
     "src/provider/mapper/tool-projection.ts": {
       "canCutOnTool": 6
     },
-    "src/provider/quota-failover.ts": {
-      "onQuotaExhausted": 1
-    },
     "src/provider/session-selection.ts": {
       "avoidAccountIds": 1
     },

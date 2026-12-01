@@ -6,7 +6,6 @@
 // own box and reports a `narrow` class so the inner console can stack on a
 // phone (or any narrow split view) without relying on a viewport media query —
 // the main column can be far narrower than the window.
-import type { LocaleLike } from '../hooks/useTranslation.ts';
 import { agyIcon } from '../icons.ts';
 import { h, useEffect, useRef, useState } from '../react.ts';
 import type { SettingsSectionProps } from './SettingsSection.ts';

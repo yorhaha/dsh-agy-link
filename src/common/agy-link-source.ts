@@ -6,7 +6,7 @@
  * kind` and the whole batch is dropped. A producer instead names itself with
  * its own kind, which `MessageSourceMap` exists to let plugins extend.
  */
-import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm/message'
+import type { MessageSource } from '@deepseek-ai/dsh-llm/message'
 
 declare module '@deepseek-ai/dsh-llm/message' {
   interface MessageSourceMap {

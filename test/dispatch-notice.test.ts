@@ -12,7 +12,6 @@ async function drain<T>(gen: AsyncGenerator<{ type: string; index?: number; text
   }
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 test('awaitWithNotices stays silent when the wait is short', async () => {
   const { chunks, value } = await drain(

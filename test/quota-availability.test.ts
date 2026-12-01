@@ -22,7 +22,7 @@ import { AccountPoolManager } from '../src/host/pool.ts'
 import { QuotaService } from '../src/host/quota.ts'
 import { AGY_ENDPOINTS } from '../src/host/oauth.ts'
 import { shouldPollAccount, type ManagedAccount } from '../src/common/pool-types.ts'
-import { QUOTA_ENDPOINT_DOWN_MS, QUOTA_FREE_TIER_RETRY_MS, QUOTA_LICENSE_RETRY_MS, QUOTA_SUMMARY_REFUSED_RETRY_MS } from '../src/common/timeouts.ts'
+import { QUOTA_ENDPOINT_DOWN_MS, QUOTA_FREE_TIER_RETRY_MS, QUOTA_SUMMARY_REFUSED_RETRY_MS } from '../src/common/timeouts.ts'
 import {
   EndpointHealth,
   endpointHealthKey,

@@ -107,17 +107,6 @@ export function accountHasActiveCooldown(acc: ManagedAccount, now: number): bool
   return Object.values(acc.cooldowns ?? {}).some((cd) => Boolean(cd && cd.cooldownUntil > now))
 }
 
-/**
- * True when any family reported on the account is benched by its quota snapshot.
- *
- * Each family is judged on its OWN row only. An account with no `argon` row is
- * not Argon-benched (unknown ≠ drained) — a drained Gemini pool must never
- * bench Argon, because the two are separate quota books.
- */
-export function accountHasQuotaBench(acc: ManagedAccount, now: number): boolean {
-  return QUOTA_FAMILIES.some((fam) => isQuotaBenched(acc, fam, now))
-}
-
 /** True when a family has an active local 429 cooldown timer on this account. */
 export function isFamilyInCooldown(acc: ManagedAccount, family: ModelFamily, now: number): boolean {
   const cd = effectiveFamilyCooldown(acc, family)

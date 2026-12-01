@@ -15,7 +15,7 @@ import type { BackgroundTurnObserver } from '../common/background-types.ts'
 import type { AgyEvent, AgyTransportMode, PluginConfig } from '../common/types.ts'
 import type { AgyGenerateOptions } from '../common/protocol.ts'
 import { delay } from '../common/async.ts'
-import { createToolWatchdog, type ToolWatchdog } from './tool-watchdog.ts'
+import { createToolWatchdog } from './tool-watchdog.ts'
 import { Err, looksLikeTosViolation } from '../common/types.ts'
 import type { ManagedAccount, ModelFamily } from '../common/pool-types.ts'
 import type { AccountPoolManager } from '../host/pool.ts'
@@ -26,15 +26,11 @@ import { StreamJsonParser } from '../host/parser.ts'
 import type { RunningProcess } from '../host/runner.ts'
 import {
   buildStreamInputLine,
-  ensureIsolatedKeychain,
   shouldUsePromptStdin,
-  startAgyProcess,
   stripNulBytes,
 } from '../host/runner.ts'
-import { agyHomeDirFor, snapshotAgyLogs, type AgyLogSnapshot } from '../host/agy-log.ts'
-import { createAttemptSlot, type AttemptSlot } from './attempt-slot.ts'
+import type { AttemptSlot } from './attempt-slot.ts'
 export { createAttemptSlot, type AttemptSlot } from './attempt-slot.ts'
-import { buildAgyEnv, pickProxy } from '../runtime/net/account-env.ts'
 import type { SpawnLimiter } from './spawn-limiter.ts'
 import { readFileSync } from 'node:fs'
 import { buildOrchestratorSettingsObject, isOrchestratorModel, mergeOrchestratorIntoAgySettings } from '../common/orchestrator.ts'
@@ -324,7 +320,7 @@ export interface AttemptRecorder {
   maxTurnMs?: number | undefined
   attachProcess: (proc: RunningProcess) => void
   startTracker?: () => void
-  /** Tell the subagent tracker which DSH session it belongs to (header badge scope). */
+  /** Tell the subagent tracker which DSH session it belongs to (header pill scope). */
   setTrackerSession?: (sessionKey: string) => void
   feedLine: (line: string, onEvent: ((ev: AgyEvent) => void) | undefined, onFirstEvent: (() => void) | undefined) => void
   drain: (onEvent: ((ev: AgyEvent) => void) | undefined) => void

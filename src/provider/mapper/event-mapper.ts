@@ -115,7 +115,6 @@ export class EventMapper {
    */
   private readonly bannerOnlyShown = new Set<string>()
   private readonly bannerOnlyIndices = new Map<string, number>()
-  private bannerOnlyThinkingEmitted = false
   private sawTextStep: boolean
   private finished = false
   private totalTextOutput = ''

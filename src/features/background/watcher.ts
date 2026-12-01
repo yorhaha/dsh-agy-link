@@ -13,7 +13,7 @@ import { delay } from '../../common/async.ts'
 import type { RetentionSource } from '../../domain/background/retention.ts'
 import { findBrainDir } from '../../runtime/agy/db/paths.ts'
 import { attachAcpWatch, noteAcpReport, type AcpWatchHost } from './acp-watch.ts'
-import { baselineSessionBrain, pollSessionBrainDir, type WatchedTaskLog } from './brain-poll.ts'
+import { baselineSessionBrain, pollSessionBrainDir } from './brain-poll.ts'
 import { AGY_LINK_NOTICE_KIND, agyLinkNoticeSource } from '../../common/agy-link-source.ts'
 import {
   buildWakeupMessageText,

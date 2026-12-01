@@ -78,20 +78,6 @@ export function readAuthEmailFromLog(logFile: string | null): string | null {
 }
 
 /**
- * Poll the process log for its identity. The line lands ~4.7s after spawn, so a
- * bounded wait keeps a slow start from turning every turn into a false mismatch.
- * A log that never names an identity is NOT proof of a mismatch (a build may not
- * print it); only a DIFFERENT identity is actionable.
- */
-export async function awaitAuthEmail(
-  logFile: string | null,
-  isAlive: () => boolean,
-  probeMs = IDENTITY_PROBE_MS,
-): Promise<string | null> {
-  return (await awaitAuthEvidence(logFile, isAlive, probeMs)).email
-}
-
-/**
  * What the log proves about THIS process's account.
  *
  * `unknown`  — the log names nobody (older build / killed early): inconclusive.

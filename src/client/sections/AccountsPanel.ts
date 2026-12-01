@@ -3,7 +3,7 @@
 // cooldown controls.
 //
 // Rendering lives here; async actions come in as handlers from useAccounts so
-// busy scoping and host-derived progress survive modal close/reopen.
+// busy scoping and host-derived progress survive tab switches and reloads.
 
 import { buildAccountModelRows, type AccountModelDisplayItem } from '../../common/account-models.ts';
 import { argonSharesGoogleGroup, type AccountPlanTier, type AccountPoolData, type ManagedAccount } from '../../common/pool-types.ts';
@@ -11,7 +11,6 @@ import { resolveFamilyActiveIds } from './active-account-ids.ts';
 import { accountDisplayAlias as aliasOf, type AliasTranslator } from './account-alias.ts';
 import { resolveAccountPlanTier } from '../../common/plan-tier.ts';
 import {
-	QUOTA_FAMILIES,
 	accountAuthState,
 	isAccountFullyCooling,
 	isFamilyCooling,
@@ -44,7 +43,7 @@ export interface AccountsPanelProps {
 	accounts: ManagedAccount[];
 	accountModels?: Readonly<Record<string, ReadonlyArray<CatalogModelView>>>;
 	loadingAction: string | null;
-	/** Account ids the HOST reports as refreshing right now (survives modal close/reopen). */
+	/** Account ids the HOST reports as refreshing right now (survives tab switches and reloads). */
 	quotaRefreshing?: readonly string[];
 	proxyInputs: Record<string, string>;
 	setProxyInputs: (next: Record<string, string>) => void;

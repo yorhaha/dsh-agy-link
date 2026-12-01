@@ -34,3 +34,13 @@
 - **`delay(ms[, signal])` 收敛完成**：18 处纯 `new Promise(setTimeout)` 已统一到 `src/common/async.ts` 的 `delay(ms)`（含 `quota/sweep` 的本地 `sleep`、`subagent` 两条 JSONL tail 的重复读取循环 → `transcript-tail.ts`）。检查确认这些调用点全部不接受 `AbortSignal`；唯一带取消语义的 `abortableDelay` 仍留在 `src/provider/attempt.ts`，因为它需要 provider 专属的 `LlmError` 文案——不要把它折叠进 common。
   - 语义约定：`delay(ms)` 与原始 `setTimeout` 一致，`ms <= 0` 仍让出一个宏任务；同步重试等待（`domain/credentials/backup.ts` 的 `sleepMs`）不属于 Promise 睡眠，保持原样。
   - 优先级：已完成。
+
+## 2026-12-01 dead code 清理（−约 1.9k 行）
+
+- **死声明**：27 处「零导入 + 零本地引用」的导出被删除（`shouldRecoverResult`、`createPoolQuotaHooks`/`poolQuotaHopsFor`、`extractLiveRunProgress`、`agyConfigHome`、`deleteWindowsCredentialRaw`、`invalidateProxyCache`、`awaitAuthEmail`、`holdInstalledIdentity`、`updateCredentialBackup`/`withCredentialFileLock`、`accountHasQuotaBench`、`hasModelCooldown`、`SKIP_THOUGHT_SIGNATURE`、`JsonRpcRequest/Notification`、`RawReq`、`FullArgsResolver`、`AGY_SINGLE_MESSAGE_MAX_BYTES` 等）。判定口径：不是「没人 import」就算死，而是**导入链 resolve 之后仍无消费者且本文件不再引用**；barrel（`features/acp/index.ts`、`host/credential-backup.ts`、`domain/quota/buckets.ts`）的转发同步收窄。
+- **未使用 import / 局部变量**：src 45 处 + test 40 处清零，并把 `noUnusedLocals: true` 写进 `tsconfig.json` 作为 ratchet（`npm run check` 从此会拦住新的死代码）。
+- **重复实现**：卡片外壳（row / 折叠 / 右键 inspect / body 包裹）从 `mirror-view.ts` 与 `run-code-view.ts` 收敛到 `src/client/toolview/card-shell.ts`；`translate-context.ts` 不再自建 `require('react')` 与 `win`，统一走 `client/react.ts`、`client/api.ts`；`images.ts` 去掉与 scanner 重复的滚动门控副本。
+- **工具链**：`scripts/fast-test.mjs` 的映射表剔除已删除的模块/测试（btw、warmup、translation、ecosystem、tsl-command、catalog-rows）；`scripts/smoke-translate.ts` 因 `src/host/translate.ts` 早已删除而成为坏文件，直接移除；`scripts/verify-credential-store.mts` 的 `parseCredentialDoc` 导入修到 `domain/credentials/docs.ts`。
+- **测试**：删掉只为已删私有方法存在的那条用例（同行为由 `host-branches.test.ts` 覆盖）、`fix-review.test.ts` 里被 `mapper.test.ts` 更强版本覆盖的重复 round-trip 用例，以及 10 个测试内死 helper。
+- 结果：`check` / `lint:arch` / `lint:budget` / `lint:coupling` / `build` / 全量 1551 用例全绿。
+- **留待后续**：约 200 个「只在本文件内使用」的 `export` 可去掉 export 关键字进一步收窄模块表面（一次性大 diff，建议单独 PR）。

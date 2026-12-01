@@ -244,11 +244,4 @@ describe('adapter: synthetic-message fallback', () => {
 	})
 })
 
-describe('mirror callId protocol', () => {
-	test('mirrorCallId round-trips through parseMirrorCallId', async () => {
-		const { mirrorCallId, parseMirrorCallId } = await import('../src/host/recording.ts')
-		const id = mirrorCallId('550e8400-e29b-41d4-a716-446655440000', 12)
-		assert.deepEqual(parseMirrorCallId(id), { runId: '550e8400-e29b-41d4-a716-446655440000', eventIndex: 12 })
-		assert.equal(parseMirrorCallId('not-ours-1'), null)
-	})
-})
+describe('mirror callId protocol', () => {})

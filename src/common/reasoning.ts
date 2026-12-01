@@ -20,8 +20,6 @@
 /** Every effort id agy accepts, in ascending intensity order. */
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
-
 /**
  * Display names, matching agy's own model picker ("Extra" is `xhigh`, which is
  * how the GUI labels it while `agy --help` spells it `xhigh`).

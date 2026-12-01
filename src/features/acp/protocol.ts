@@ -2,19 +2,6 @@
 // verified against `agy acp` (1.5.12).
 import type { AgyEvent, PermissionMode, RawUsage } from '../../common/types.ts'
 
-export interface JsonRpcRequest {
-  jsonrpc: '2.0'
-  id: number
-  method: string
-  params?: Record<string, unknown>
-}
-
-export interface JsonRpcNotification {
-  jsonrpc: '2.0'
-  method: string
-  params?: Record<string, unknown>
-}
-
 export interface JsonRpcResponse {
   jsonrpc: '2.0'
   id: number

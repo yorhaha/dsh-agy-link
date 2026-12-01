@@ -24,7 +24,6 @@ import { buildAgyEnv } from '../runtime/net/account-env.ts'
 import { StreamJsonParser } from './parser.ts'
 import { defaultMediaDir } from './media.ts'
 import { AcpSessionPool, runAcpAttempt } from '../features/acp/index.ts'
-import { createPoolQuotaHooks } from '../provider/quota-failover.ts'
 import { BackgroundWakeWatcher, type AgentLike } from '../features/background/watcher.ts'
 import { mcpServerKey, type BridgeRegistryState } from './mcp-bridge.ts'
 import { readAccountCredential } from './credential-backup.ts'
@@ -34,7 +33,6 @@ import { ACP_REPORT_RECORD_TYPE, createSessionRecords } from './session-records.
 import {
   Semaphore,
   createForcedPlanGuard,
-  findSessionLogFile,
   readSessionImage,
   resolveSessionGoal,
   resolveSessionPendingModel,
@@ -170,7 +168,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
     (ctx.get('sessions') as SessionsServiceLike | undefined) ?? ((ctx as unknown as { sessions?: SessionsServiceLike }).sessions)
   const sessionAuto = new Map<string, boolean>()
 
-  const { appendRecordTo, appendPluginRecordTo, appendAcpNotice } = createSessionRecords({
+  const { appendPluginRecordTo, appendAcpNotice } = createSessionRecords({
     session: (id) => sessionsSvc()?.get(id),
     log,
   })
@@ -448,8 +446,6 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
       return ok
     },
   })
-
-  const quotaHooks = createPoolQuotaHooks(pool)
 
   const setOverride = (key: string, value: unknown): void => {
     binCache = undefined

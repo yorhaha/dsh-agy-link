@@ -24,8 +24,8 @@ export { hasNewHumanTask } from '../provider/prompt-identity.ts'
 import { buildAgyArgs, resolveAttemptOverrides, waitForRunSettle, type AttemptDeps, type AttemptInput } from '../provider/attempt.ts'
 import { runAgyAttempt } from '../provider/attempt-outcome.ts'
 export { STATUS_NOTICE_BLOCK_INDEX, awaitWithNotices } from '../provider/notices.ts'
-export { AGY_PROMPT_SAFE_BYTES, AGY_SINGLE_MESSAGE_MAX_BYTES, buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserMessageAny, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
-import { Err, accountsShareSingleEgress, PROVIDER_ID, type PluginConfig } from '../common/types.ts'
+export { AGY_PROMPT_SAFE_BYTES, buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserMessageAny, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
+import { Err, accountsShareSingleEgress, PROVIDER_ID } from '../common/types.ts'
 import { isAgyLinkNoticeSource } from '../common/agy-link-source.ts'
 import type { RunRecording } from './recording.ts'
 import { defaultEffortFor, findEntry, resolveModelSlug } from './models.ts'
@@ -225,7 +225,7 @@ export class AgyAdapter extends LlmAdapter {
       ...(this.deps.sessionCwd === undefined ? {} : { sessionCwd: (id: string) => this.deps.sessionCwd?.(id) }),
       warnOnce: (key: string, message: string) => this.warnOnce(key, message),
     })
-    const { cfg, bin, isReview, isTitle, isCompaction, isImage, isAux } = ctx
+    const { cfg, bin, isReview, isTitle, isCompaction, isAux } = ctx
     const { permissionMode, sessionKey, workspaceRoot, isCodeMode, hasToolSupport } = ctx
     const policy = purposePolicy(ctx)
     // DSH synthetic lifecycle continuations: short-circuit on goal completion
@@ -395,7 +395,6 @@ export class AgyAdapter extends LlmAdapter {
     })
     let prompt = plan.prompt
     let binding = plan.binding
-    const bindingKey = plan.bindingKey
     const persistBinding = plan.persistBinding
     const sessionAccountKey = plan.sessionAccountKey
     const currentModel = plan.currentModel

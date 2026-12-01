@@ -28,7 +28,6 @@ import { CLI_TOKEN_SAFETY_MS, prepareCliToken as prepareCliTokenImpl } from '../
 
 import {
   sameCredentialGrant,
-  staggerJitterMs,
   type StoredToken,
 } from '../domain/quota/identity.ts'
 import {
@@ -57,7 +56,6 @@ import {
   getStoredToken as getStoredTokenImpl,
   cliTokenSource,
   getValidAccessToken as getValidAccessTokenImpl,
-  isCurrentAccountGrant as isCurrentAccountGrantImpl,
   persistRefreshedToken as persistRefreshedTokenImpl,
   quotaTokenFilePath,
   readSystemKeychainToken as readSystemKeychainTokenImpl,
@@ -446,10 +444,6 @@ export class QuotaService {
    */
   async getValidAccessToken(account: ManagedAccount, minValidityMs?: number): Promise<string | null> {
     return getValidAccessTokenImpl(this.tokenDeps(), account, this.tokenRefreshInFlight, minValidityMs)
-  }
-
-  private isCurrentAccountGrant(account: ManagedAccount, refreshToken: string): boolean {
-    return isCurrentAccountGrantImpl(this.tokenDeps(), account, refreshToken)
   }
 
   /**

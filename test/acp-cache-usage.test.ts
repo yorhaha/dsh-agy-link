@@ -10,7 +10,7 @@
 // each PLANNER_RESPONSE line (older builds nested them under `usage`).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, appendFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AcpTranscriptUsageTailer } from '../src/features/acp/transcript-usage.ts'

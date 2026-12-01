@@ -10,5 +10,3 @@ export const DIRECT_AGY_SLASH_COMMANDS = [
   'abrowser',
   'acmd',
 ] as const
-
-export type DirectAgySlashCommand = (typeof DIRECT_AGY_SLASH_COMMANDS)[number]

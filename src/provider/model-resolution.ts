@@ -6,7 +6,7 @@
 // advisory effort levels minus learned refusals) is unchanged.
 import type { LlmModelInfo, LlmResolvedModelInfo } from '@deepseek-ai/dsh-llm'
 import { PROVIDER_ID, type PluginConfig } from '../common/types.ts'
-import { accountSupportsModel, modelMatches, type ManagedAccount } from '../common/pool-types.ts'
+import { modelMatches, type ManagedAccount } from '../common/pool-types.ts'
 import type { AccountPoolManager } from '../host/pool.ts'
 import { defaultEffortFor, findEntry, sanitizeCatalogEntries, type CatalogEntry, type ModelCatalog } from '../host/models.ts'
 import { effortLabel, normalizeEfforts } from '../common/reasoning.ts'

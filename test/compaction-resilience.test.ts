@@ -1,15 +1,10 @@
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { GenerateOptions, Message, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { defaultConfig, Err, type PluginConfig } from '../src/common/types.ts'
-import { AgyAdapter, type AgyAdapterDeps } from '../src/host/adapter.ts'
-import { ModelCatalog } from '../src/host/models.ts'
-import { AccountPoolManager } from '../src/host/pool.ts'
-import { RunRegistry } from '../src/host/recording.ts'
-import { SessionStore } from '../src/host/sessions.ts'
+import type { Message } from '@deepseek-ai/dsh-llm'
+import { defaultConfig, type PluginConfig } from '../src/common/types.ts'
 import {
   AGY_PROMPT_SAFE_BYTES,
   buildDigest,
@@ -18,79 +13,13 @@ import {
 } from '../src/provider/prompt-text.ts'
 import { buildCompactionPrompt } from '../src/provider/compaction-prompt.ts'
 import { ParentQuotaMonitor } from '../src/features/subagent/parent-quota.ts'
-import { selectSessionAccount } from '../src/provider/account-selection.ts'
-import { streamWithEffortRetry } from '../src/provider/retry-policy.ts'
 import { createToolWatchdog } from '../src/provider/tool-watchdog.ts'
 import { isBackgroundStderrNoise, startAgyProcess } from '../src/runtime/agy/process.ts'
 
-const fakeBin = join(import.meta.dirname, 'fake-agy.mjs')
 
-/**
- * The `parent-429-loop` fake writes 429 transcripts under the real system HOME
- * (that is exactly where the adapter's findBrainDir() lookup resolves). Remove
- * those throwaway conversation dirs after each test so the harness never leaves
- * fake quota logs behind in ~/.gemini.
- */
-function cleanupFakeBrainDirs(): void {
-  const homes = [homedir(), process.env.USERPROFILE, process.env.HOME].filter(
-    (h): h is string => typeof h === 'string' && h !== '',
-  )
-  for (const home of new Set(homes)) {
-    const brain = join(home, '.gemini', 'antigravity-cli', 'brain')
-    try {
-      for (const name of readdirSync(brain)) {
-        if (name.startsWith('conv-parent-429-')) {
-          rmSync(join(brain, name), { recursive: true, force: true })
-        }
-      }
-    } catch {
-      // no brain dir — nothing to clean
-    }
-  }
-}
 
 function msg(role: 'user' | 'assistant' | 'system' | 'tool', text: string, extra: Record<string, unknown> = {}): Message {
   return { role, content: [{ type: 'text', text }], ...extra } as unknown as Message
-}
-
-function opts(messages: Message[], extra: Partial<GenerateOptions> & Record<string, unknown> = {}): GenerateOptions {
-  return {
-    provider: 'antigravity',
-    model: 'gemini-4-neon',
-    messages,
-    ...extra,
-  } as GenerateOptions
-}
-
-function makeAdapter(
-  root: string,
-  cfgOverrides: Partial<PluginConfig> = {},
-  deps: Partial<AgyAdapterDeps> = {},
-) {
-  const cfg: PluginConfig = { ...defaultConfig(), permissionMode: 'plan', timeoutMs: 20_000, ...cfgOverrides }
-  const store = new SessionStore(join(root, 'sessions.json'))
-  const catalog = new ModelCatalog(
-    async () => { throw new Error('no discovery in tests') },
-    cfg.fallbackModels,
-    300_000,
-  )
-  const runs = new RunRegistry()
-  const adapter = new AgyAdapter({
-    getConfig: () => cfg,
-    catalog,
-    store,
-    bin: () => fakeBin,
-    acquire: () => Promise.resolve(() => {}),
-    runs,
-    ...deps,
-  })
-  return { adapter, store, runs, cfg }
-}
-
-async function collect(gen: AsyncIterable<StreamChunk>): Promise<StreamChunk[]> {
-  const out: StreamChunk[] = []
-  for await (const ch of gen) out.push(ch)
-  return out
 }
 
 describe('compaction deadlock & parent 429 loop resilience', () => {

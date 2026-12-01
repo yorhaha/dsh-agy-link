@@ -122,7 +122,6 @@ test('media-route: handleMediaRequest streams existing image and denies non-imag
     // Valid image request
     let status = 0;
     let headers: Record<string, unknown> = {};
-    let dataWritten = false;
 
     const mockRes = {
       writeHead(s: number, h: Record<string, unknown>) {
@@ -133,7 +132,7 @@ test('media-route: handleMediaRequest streams existing image and denies non-imag
       on() { return this; },
       once() { return this; },
       emit() { return true; },
-      write() { dataWritten = true; return true; },
+      write() { return true; },
     };
 
     handleMediaRequest(

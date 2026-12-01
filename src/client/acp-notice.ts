@@ -8,8 +8,10 @@
 // a persisted card does — the text stays visible, the transcript stays
 // append-only, and nothing enters the model-visible surface.
 
-import { h, registerConversationDefinitions, win, type ClientContextLike } from './translate-context.ts'
+import { win } from './api.ts'
 import { translateOr } from './i18n-bridge.ts'
+import { h } from './react.ts'
+import { registerConversationDefinitions, type ClientContextLike } from './translate-context.ts'
 
 export const ACP_REPORT_KIND = 'agy-acp-report'
 export const ACP_REPORT_EVENT_TYPE = 'plugin:agy-link/acp-report'

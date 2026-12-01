@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { AccountPoolManager } from '../src/host/pool.ts'
 import { defaultConfig, type PluginConfig } from '../src/common/types.ts'
-import { SlotUnavailableError, WaitTimeoutError, type ResolveOptions } from '../src/host/credential-slot.ts'
+import { type ResolveOptions } from '../src/host/credential-slot.ts'
 import type { ManagedAccount } from '../src/common/pool-types.ts'
 import { getValidAccessToken, type QuotaTokenDeps } from '../src/features/quota/token.ts'
 import {

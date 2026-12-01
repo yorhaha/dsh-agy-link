@@ -2,7 +2,7 @@
 // args and thought readers so parallel step events cost ONE DB read.
 import { isSafeConversationId, setAgyDbDir } from './paths.ts'
 import { isBackingOff, loadAgyDbData, resetReaderState } from './reader.ts'
-import { MAX_CACHE_AGE_MS, type AgyDbCache, type AgyDbData } from './schema.ts'
+import { MAX_CACHE_AGE_MS, type AgyDbCache } from './schema.ts'
 
 const MAX_CACHE_CONVS = 8
 const caches = new Map<string, AgyDbCache>()

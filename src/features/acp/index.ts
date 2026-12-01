@@ -10,7 +10,5 @@ export {
   extractAcpToolOutput,
   pickPermissionOption,
   type AcpStreamState,
-  type JsonRpcNotification,
-  type JsonRpcRequest,
   type JsonRpcResponse,
 } from './protocol.ts'

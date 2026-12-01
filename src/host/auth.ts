@@ -31,7 +31,6 @@ export class AuthHelper {
   private capturedUrl: string | null = null;
   private urlWaiter: ((url: string | null) => void) | null = null;
   private urlTimer: NodeJS.Timeout | null = null;
-  private activeHomeDir: string | null = null;
   private activeAccountId: string | null = null;
   /** Monotonic begin() generation; a superseded begin must not write state. */
   private beginSeq = 0;
@@ -152,7 +151,6 @@ export class AuthHelper {
   /** Start (or restart) the login flow; resolves with the consent URL. */
   async begin(homeDir?: string, accountId?: string, proxyUrl?: string): Promise<AuthStatus> {
     const seq = ++this.beginSeq;
-    this.activeHomeDir = homeDir || null;
     this.activeAccountId = accountId || null;
     const proc = this.startProbe(homeDir, proxyUrl);
     if (!proc) {

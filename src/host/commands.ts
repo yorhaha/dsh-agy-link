@@ -3,7 +3,6 @@
 // handlers live in ./commands/{status,auth,pool,config,session,models,doctor}.ts
 // and are wired by ./commands/registry.ts.
 import type { CommandDefinition, CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-import type { PluginConfig } from '../common/types.ts'
 import type { HostServices } from './services.ts'
 import { dispatchCommand } from './commands/registry.ts'
 import { err, type CommandDeps, type GoalServiceLike } from './commands/shared.ts'

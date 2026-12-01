@@ -136,36 +136,6 @@ export function extractRecentHistory(session: SessionLike | undefined): string {
   return acc
 }
 
-export function extractLiveRunProgress(deps: CommandDeps, sessionId?: string): string {
-  if (!sessionId) return ''
-  const run = deps.activeRun?.(sessionId)
-  if (!run || run.isSettled || run.length === 0) return ''
-  const start = Math.max(0, run.length - 80)
-  const items: string[] = []
-  let textTail = ''
-  for (let i = start; i < run.length; i++) {
-    const ev = run.eventAt(i)
-    if (!ev || ev.kind !== 'step') continue
-    if (ev.stepKind === 'tool' && ev.tool) {
-      const target = summarizeToolTarget(ev.tool.args)
-      const st = ev.state ? ` [${ev.state}]` : ''
-      const errNote = ev.tool.error ? ` error=${ev.tool.error.slice(0, 120)}` : ''
-      items.push(`- ${ev.tool.name}${target ? `(${target})` : ''}${st}${errNote}`)
-    } else if (ev.stepKind === 'subagent' && ev.text.trim() !== '') {
-      items.push(`- [subagent] ${ev.text.trim().slice(0, 200)}`)
-    } else if (ev.stepKind === 'text' && ev.text !== '') {
-      textTail = (textTail + ev.text).slice(-600)
-    }
-  }
-  const recentItems = items.slice(-20)
-  const parts: string[] = []
-  if (run.conversationId) parts.push(`Live agy conversation: ${run.conversationId}`)
-  if (recentItems.length > 0) parts.push('Recent in-flight steps:\n' + recentItems.join('\n'))
-  if (textTail.trim() !== '') parts.push('Latest partial output:\n' + textTail.trim())
-  const joined = parts.join('\n\n')
-  return joined.length > 3_500 ? joined.slice(-3_500) : joined
-}
-
 /** Resolve explicit `cfg().workspaceRoot`, falling back to session `header.cwd` (undefined when neither is set). */
 export function resolveSessionWorkspace(deps: CommandDeps, ctx: CommandContext): string | undefined {
   const cfgRoot = deps.cfg().workspaceRoot.trim()

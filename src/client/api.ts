@@ -3,12 +3,25 @@
 // Every read/write the UI performs goes through these two helpers so a server
 // refusal surfaces as `ok:false` (callers can tell "saved" from "refused")
 // instead of an unconditional success toast.
+//
+// `win` is the single typed view of the browser globals for the client half:
+// cards and style injectors import it from here instead of declaring their own
+// `globalThis as unknown as {…}` shape.
 
 export const win = globalThis as unknown as {
 	location?: { origin?: string };
 	fetch?: (url: string, init?: Record<string, unknown>) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 	open?: (url: string, target?: string) => void;
-	document?: { body?: unknown } | null;
+	document?: {
+		body?: unknown;
+		hidden?: boolean;
+		head?: { appendChild(node: unknown): void } | null;
+		documentElement?: { appendChild(node: unknown): void } | null;
+		getElementById(id: string): unknown;
+		createElement(tag: string): { id: string; textContent: string };
+		addEventListener?: (type: string, listener: () => void) => void;
+		removeEventListener?: (type: string, listener: () => void) => void;
+	} | null;
 	localStorage?: {
 		getItem(key: string): string | null;
 		setItem(key: string, value: string): void;

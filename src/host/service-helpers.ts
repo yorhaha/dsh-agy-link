@@ -4,10 +4,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { Err, PROVIDER_ID, type PluginConfig } from '../common/types.ts'
+import { PROVIDER_ID } from '../common/types.ts'
 import type { MediaRefLike } from './media.ts'
-import type { AccountPoolManager } from './pool.ts'
-import type { CommandDeps } from './commands/shared.ts'
 
 /** Cross-session concurrency limiter (ADR-12). max() <= 0 means unlimited. */
 export class Semaphore {

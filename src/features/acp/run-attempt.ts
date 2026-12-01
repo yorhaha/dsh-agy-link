@@ -5,7 +5,6 @@
 // prompt. Feeding the whole tail into classifyFailure made an old proxy blip
 // blame a later healthy turn.
 import { readFile } from 'node:fs/promises'
-import type { ManagedAccount, ModelFamily } from '../../common/pool-types.ts'
 import { delay } from '../../common/async.ts'
 import {
   Err,
@@ -23,17 +22,13 @@ import type { RunRecording } from '../../host/recording.ts'
 import { resolveModelSlug } from '../../host/models.ts'
 import { ensureIsolatedKeychain, type RunOutcome } from '../../host/runner.ts'
 import { supportsSshIsolation } from '../../runtime/agy/env.ts'
-import { accountHome, buildAgyEnv } from '../../runtime/net/account-env.ts'
+import { buildAgyEnv } from '../../runtime/net/account-env.ts'
 import { prepareOrchestratorSettingsForAcp } from './orchestrator-prep.ts'
 import { createAttemptRecorder, type AttemptDeps, type AttemptInput, type AttemptSlot } from '../../provider/attempt.ts'
-import { deliverContext } from '../../provider/context-delivery.ts'
-import { classifyFailure, type AttemptFailure } from '../../provider/failure.ts'
-import { finalizeAttempt } from '../../provider/finalize.ts'
-import { buildDigest, wrapLiveRequest } from '../../provider/prompt-text.ts'
+import { classifyFailure } from '../../provider/failure.ts'
 import {
   createLiveQuotaController,
   reportDirectToolQuota,
-  type LiveQuotaFailoverState,
 } from '../../provider/quota-failover.ts'
 import { SubagentTracker } from '../subagent/tracker.ts'
 import type { AcpProcess } from './client.ts'

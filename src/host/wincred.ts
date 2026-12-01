@@ -371,21 +371,6 @@ export function writeWindowsCredentialRaw(
   }
 }
 
-/** Delete a credential from Windows Credential Manager. */
-export function deleteWindowsCredentialRaw(target = 'gemini:antigravity'): boolean {
-  if (!IS_WIN) return false
-  try {
-    const out = runWinCred(target, 'antigravity', 'delete')
-    const ok = out.toLowerCase() === 'true'
-    if (ok) {
-      cachedWinCredRaw = { target, val: null, time: Date.now() }
-    }
-    return ok
-  } catch {
-    return false
-  }
-}
-
 // ---- System Proxy Detection -----------------------------------------------
 
 /** Parse Windows WinINet ProxyServer string (supports single or multi-protocol format). */
@@ -445,11 +430,6 @@ export function parseMacScutilProxy(raw: string): string | undefined {
 }
 
 let cachedProxy: { value: string | undefined; expiresAt: number } | null = null
-
-/** Invalidate cached proxy detection (useful in tests). */
-export function invalidateProxyCache(): void {
-  cachedProxy = null
-}
 
 /**
  * Detect system proxy configuration across Windows, macOS, and Linux.

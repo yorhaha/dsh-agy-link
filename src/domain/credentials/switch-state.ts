@@ -81,7 +81,3 @@ export function setInstalledIdentity(state: InstalledIdentity | null): void {
   installedIdentity = state
 }
 
-/** Register a lease on an installed identity and return its release function. */
-export function holdInstalledIdentity(state: InstalledIdentity): void {
-  state.holders += 1
-}

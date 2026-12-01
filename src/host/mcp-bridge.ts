@@ -363,15 +363,6 @@ export function startMcpBridge(opts: {
   })
 }
 
-/** `agy` home the CLI reads its configs from (mirrors the runner's isolated-home rule). */
-export function agyConfigHome(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.GEMINI_CLI_HOME
-  if (typeof home === 'string' && home !== '') return home
-  const plain = env.HOME
-  if (typeof plain === 'string' && plain !== '') return plain
-  return homedir()
-}
-
 /**
  * Absolute path of the MCP server registry `agy` 1.4+ actually loads.
  * `override` wins so callers can target a specific file.

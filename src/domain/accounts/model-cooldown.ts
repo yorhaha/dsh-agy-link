@@ -58,13 +58,6 @@ export function applyModelFailure(
   return next
 }
 
-/** True when this exact model is cooling down (family ignored). */
-export function hasModelCooldown(acc: ManagedAccount, model: string, now = Date.now()): boolean {
-  const key = baseModelSlug(model)
-  const cd = key === '' ? undefined : acc.modelCooldowns?.[key]
-  return Boolean(cd && cd.cooldownUntil > now)
-}
-
 /** Clear one model's cooldown; returns true when something changed. */
 export function clearModelCooldown(acc: ManagedAccount, model: string): boolean {
   const key = baseModelSlug(model)

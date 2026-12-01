@@ -22,33 +22,6 @@ import { readFile, stat } from 'node:fs/promises'
  */
 const MAX_RECOVERED_CHARS = 12_000
 
-/** Tools whose stream result is always empty but whose DB result is not. */
-const RECOVERY_TOOLS = new Set([
-  'read_file',
-  'view_file',
-  'read',
-  'open_file',
-  'view_image',
-  'read_image',
-  'list_dir',
-  'ls',
-  'find_by_name',
-  'glob',
-  'search_file_content',
-  'grep_search',
-  'read_url_content',
-])
-
-/**
- * True when a step's result should be looked up in the DB: the stream carried
- * nothing usable AND the tool is one agy is known to strip (or the step simply
- * has no result at all, which the DB read answers cheaply from the cache).
- */
-export function shouldRecoverResult(tool: string, output: string): boolean {
-  if (output.trim() !== '') return false
-  return RECOVERY_TOOLS.has(tool) || tool === ''
-}
-
 /** Tools whose result IS the file body, and whose args carry its path. */
 const FILE_READ_TOOLS = new Set(['read_file', 'view_file', 'open_file', 'read'])
 

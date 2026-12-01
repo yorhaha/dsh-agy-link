@@ -3,7 +3,8 @@
 
 import { isError, isSettled, parsedArgsRaw } from './args.ts';
 import { CopyButton } from './card-bodies.ts';
-import { clip, cls, tr } from './format.ts';
+import { rowLeading, toolCardShell } from './card-shell.ts';
+import { clip, cls } from './format.ts';
 import { IconChevronDownOutline14, IconCodeOutline16, IconInspectOutline12 } from './icons.ts';
 import { AgyMirrorToolView } from './mirror-view.ts';
 import { hx } from './runtime.ts';
@@ -61,39 +62,6 @@ export function AgyCodeToolView(props?: AgyToolViewProps): unknown {
 	const state: 'ok' | 'err' | 'run' = !settle ? 'run' : err ? 'err' : 'ok';
 	const translate = (key: string): string => (typeof t === 'function' ? t(key) : key);
 
-	const leading = open
-		? h('span', { className: 'agy-tv-chevron-open' }, IconChevronDownOutline14(14))
-		: h('span', { className: 'agy-tv-leading' },
-			h('span', { className: 'agy-tv-icon-idle' }, IconCodeOutline16(14)),
-			h('span', { className: 'agy-tv-chevron-hover' }, IconChevronDownOutline14(14)),
-		);
-
-	const header = h('div', {
-		className: 'agy-tv-row',
-		role: 'button',
-		tabIndex: 0,
-		'aria-expanded': open,
-		onClick: (e: { stopPropagation: () => void }) => {
-			e.stopPropagation();
-			setOpen();
-		},
-		onKeyDown: (e: { key: string; preventDefault: () => void }) => {
-			if (e.key === 'Enter' || e.key === ' ') {
-				e.preventDefault();
-				setOpen();
-			}
-		},
-		title: inspect !== undefined
-			? (open ? tr(t, 'tv.hint.collapseInspect', 'Click to collapse · right-click to inspect') : tr(t, 'tv.hint.expandInspect', 'Click to expand · right-click to inspect'))
-			: (open ? tr(t, 'tv.hint.collapse', 'Click to collapse') : tr(t, 'tv.hint.expand', 'Click to expand')),
-		onContextMenu: inspect !== undefined ? (e: { preventDefault: () => void }) => { e.preventDefault(); inspect(); } : undefined,
-	},
-		leading,
-		h('span', { className: 'agy-tv-title' }, translate('code.title')),
-		h('span', { className: 'agy-tv-sep', 'aria-hidden': true }),
-		h('span', { className: cls('agy-tv-summary', err && 'agy-tv-summary-err'), title: model.title }, model.title),
-	);
-
 	const inspectNode = inspect !== undefined
 		? h('div', { key: 'ins', style: { padding: '4px 8px 6px' } },
 			h('button', { type: 'button', className: 'agy-tv-inspect-btn', onClick: inspect },
@@ -112,14 +80,18 @@ export function AgyCodeToolView(props?: AgyToolViewProps): unknown {
 		inspectNode,
 	);
 
-	return h('div', {
-		className: cls('agy-tv-root', open && 'agy-tv-open'),
-		'data-state': state,
-		'data-kind': 'code',
-	},
-		header,
-		...(open ? [h('div', { key: 'wrap', className: 'agy-tv-body-wrap' }, body)] : [])
-	);
+	return toolCardShell({
+		open,
+		setOpen,
+		state,
+		kind: 'code',
+		leading: rowLeading(open, IconCodeOutline16(14), IconChevronDownOutline14(14)),
+		title: translate('code.title'),
+		summary: h('span', { className: cls('agy-tv-summary', err && 'agy-tv-summary-err'), title: model.title }, model.title),
+		...(inspect !== undefined ? { inspect } : {}),
+		...(t !== undefined ? { t } : {}),
+		body,
+	});
 }
 
 /**
