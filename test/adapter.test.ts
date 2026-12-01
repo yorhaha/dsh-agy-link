@@ -2547,6 +2547,61 @@ test('goal round with a live active goal emits update_goal with the live revisio
   assert.equal(args.action, 'complete')
 })
 
+test('issue #233: under PTC the goal completes through run_code instead of a rejected direct call', async () => {
+  // DSH's PTC preset exposes ONE direct tool, `run_code`; `update_goal` lives in
+  // the tools SDK. Asking `options.tools` for it concluded "unsupported" and DSH
+  // kept dispatching <goal_round> (73 idle rounds observed upstream).
+  // Text-only turn: with `run_code` in the tool list the mirror is live, so a
+  // tool step would cut the span before the result envelope reaches the mapper.
+  process.env.FAKE_AGY_MODE = 'effort-unsupported'
+  const { adapter } = makeAdapter({}, { sessionGoal: () => ({ goalId: 'goal-live', revision: 5 }) })
+  const messages: Message[] = [
+    {
+      role: 'user',
+      content: [{ type: 'text', text: '<goal_round>\nObjective: "Y"\nRound: 2/4\n</goal_round>' }],
+      source: { kind: 'goal', goalId: 'goal-live', revision: 1, round: 2 },
+    } as unknown as Message,
+  ]
+  const system = [
+    'Programmatic tool calling: run_code is the only directly callable tool.',
+    'interface ToolArgsMap {',
+    '  update_goal: UpdateGoalArgs',
+    '  exit_plan_mode: ExitPlanModeArgs',
+    '}',
+  ].join('\n')
+
+  const chunks = await collect(
+    adapter.stream(
+      opts(messages, {
+        sessionId: 'sess-ptc-goal' as never,
+        tools: [{ name: 'run_code' }] as never,
+        system,
+      }),
+    ),
+  )
+  const direct = chunks.find(
+    (c) => c.type === 'block-end' && (c as { block?: { name?: string } }).block?.name === 'update_goal',
+  )
+  assert.equal(direct, undefined, 'a direct update_goal call would be rejected by the PTC executor')
+  // Mirrored agy steps are `run_code` too, so pick the bridge's own call by id.
+  const end = chunks.find(
+    (c) => c.type === 'block-end'
+      && (c as { block?: { name?: string; id?: string } }).block?.name === 'run_code'
+      && String((c as { block?: { id?: string } }).block?.id ?? '').startsWith('agytc-bridge-goal-'),
+  ) as unknown as { block: { id: string; arguments: string } } | undefined
+  assert.ok(end, 'the goal must still complete, travelling through run_code')
+  assert.match(end.block.id, /^agytc-bridge-goal-goal-live-5-/, 'the continuation scan keys on the bridge id')
+  const code = JSON.parse(end.block.arguments).code as string
+  assert.match(code, /await tools\['update_goal'\]/, 'the program calls the SDK tool by name')
+  assert.match(code, /"goal_id":"goal-live"/)
+  assert.match(code, /"revision":5/, 'live revision wins over the stale one in history')
+  assert.equal(/^\s*return\b/m.test(code), false, 'no top-level return in a run_code program')
+  // The binding is persisted once the process outcome settles, which can land a
+  // few ms after collect() returns; let it finish here so a later test's store
+  // snapshot stays stable.
+  await new Promise((resolve) => setTimeout(resolve, 50))
+})
+
 test('purpose:image uses the verbatim bridge prompt, the configured mode and the event hook', async () => {
   // The image CLI drives this exact route: no plan mode (the tool writes an
   // artifact), no session binding, the caller's prompt untouched, and raw agy

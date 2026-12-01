@@ -10,6 +10,8 @@ import {
   classifyPlanToolContinuation,
   buildGoalCompleteToolCallBlock,
   buildPlanExitToolCallBlock,
+  resolveHostToolAccess,
+  sdkDeclaresTool,
 } from '../src/host/dsh-goal.ts'
 import { parseMirrorCallId } from '../src/host/recording.ts'
 
@@ -563,4 +565,95 @@ test('plan mode semantics: system policy, live planMode, approved reset, continu
   assert.equal(parseMirrorCallId(idA), null, 'bridge plan callId must not parse as a mirror runId/eventIndex')
   const goalChunks = buildGoalCompleteToolCallBlock({ goalId: 'g1', revision: 1 }, 0) as Array<{ type: string; block?: { id: string } }>
   assert.equal(parseMirrorCallId(goalChunks[1]!.block!.id), null, 'bridge goal callId must not parse as a mirror runId/eventIndex')
+})
+
+// ── PTC: host tools are reachable only through run_code (upstream v0.6.118 / #233) ──
+const PTC_SYSTEM = [
+  'Programmatic tool calling: run_code is the only directly callable tool.',
+  'interface ToolArgsMap {',
+  '  update_goal: UpdateGoalArgs',
+  '  exit_plan_mode: ExitPlanModeArgs',
+  '  read_file: ReadFileArgs',
+  '}',
+  '',
+  '// The prose above names run_code, the SDK below is what counts.',
+].join('\n')
+
+test('sdkDeclaresTool reads the ToolArgsMap body, not a mere mention', () => {
+  assert.equal(sdkDeclaresTool(PTC_SYSTEM, 'update_goal'), true)
+  assert.equal(sdkDeclaresTool(PTC_SYSTEM, 'exit_plan_mode'), true)
+  // Named in prose and used everywhere, but not a key of the SDK map.
+  assert.equal(sdkDeclaresTool(PTC_SYSTEM, 'run_code'), false)
+  // A prefix match would mistake one tool for another.
+  assert.equal(sdkDeclaresTool('interface ToolArgsMap {\n  update_goal_extra: X\n}', 'update_goal'), false)
+  assert.equal(sdkDeclaresTool('interface ToolArgsMap {\n  "update_goal": X\n}', 'update_goal'), true)
+  assert.equal(sdkDeclaresTool('', 'update_goal'), false)
+  assert.equal(sdkDeclaresTool(undefined, 'update_goal'), false)
+})
+
+test('resolveHostToolAccess decides per deployment: direct, run_code, unavailable', () => {
+  assert.equal(resolveHostToolAccess('update_goal', [{ name: 'update_goal' }], undefined), 'direct')
+  assert.equal(resolveHostToolAccess('update_goal', [{ name: 'run_code' }], PTC_SYSTEM), 'run_code')
+  // With the mirror tool present the list is not PTC's, so the SDK shape does not apply.
+  assert.equal(resolveHostToolAccess('update_goal', [{ name: 'run_code' }, { name: 'agy_tool' }], PTC_SYSTEM), 'unavailable')
+  // Not declared in the SDK: a direct call would be rejected by the PTC executor.
+  assert.equal(resolveHostToolAccess('update_goal', [{ name: 'run_code' }], 'no sdk here'), 'unavailable')
+  assert.equal(resolveHostToolAccess('update_goal', [], PTC_SYSTEM), 'unavailable')
+  assert.equal(resolveHostToolAccess('update_goal', undefined, PTC_SYSTEM), 'unavailable')
+})
+
+test('under PTC the goal completes through a run_code program that keeps the bridge id', () => {
+  const chunks = buildGoalCompleteToolCallBlock({ goalId: 'goal-abc', revision: 3 }, 2, 'run_code') as Array<{
+    type: string
+    index: number
+    block?: { type: string; id: string; name: string; arguments: string }
+  }>
+  assert.equal(chunks.length, 2)
+  const block = chunks[1]!.block!
+  assert.equal(block.type, 'tool-call')
+  assert.equal(block.name, 'run_code', 'only run_code is callable directly under PTC')
+  assert.match(block.id, /^agytc-bridge-goal-goal-abc-3-/, 'the continuation scan keys on the bridge id prefix')
+  assert.equal(parseMirrorCallId(block.id), null)
+
+  const args = JSON.parse(block.arguments) as { code: string; description: string }
+  assert.match(args.code, /console\.log\(JSON\.stringify\(await tools\['update_goal'\]/, 'the result must reach the tool-result text')
+  assert.match(args.code, /"goal_id":"goal-abc"/)
+  assert.match(args.code, /"action":"complete"/)
+  assert.equal(/^\s*return\b/m.test(args.code), false, 'no top-level return in a run_code program (upstream #103)')
+  assert.equal(typeof args.description, 'string')
+})
+
+test('under PTC the plan exits through a run_code program the continuation can still read', () => {
+  const chunks = buildPlanExitToolCallBlock('# Plan\n\n1. Do it', 0, 'run_code') as Array<{
+    type: string
+    block?: { type: string; id: string; name: string; arguments: string }
+  }>
+  const block = chunks[1]!.block!
+  assert.equal(block.name, 'run_code')
+  assert.match(block.id, /^agytc-bridge-plan-/)
+  const args = JSON.parse(block.arguments) as { code: string }
+  assert.match(args.code, /await tools\['exit_plan_mode'\]/)
+  // The approved/dismissed scan reads the tool-result text, so the plan travels in the program.
+  assert.match(args.code, /# Plan/)
+  assert.equal(/^\s*return\b/m.test(args.code), false)
+})
+
+test('a direct goal build is unchanged: the tool is named directly', () => {
+  const chunks = buildGoalCompleteToolCallBlock({ goalId: 'g2', revision: 1 }, 0, 'direct') as Array<{
+    block?: { name: string; arguments: string }
+  }>
+  assert.equal(chunks[1]!.block!.name, 'update_goal')
+  assert.deepEqual(JSON.parse(chunks[1]!.block!.arguments), { goal_id: 'g2', revision: 1, action: 'complete' })
+})
+
+test('a second goal round after the previous completion is not read as its continuation', () => {
+  // issue #233: /goal given twice with no chat message in between. The first
+  // goal's completion sat inside the 8-message scan window, so every round of
+  // the second goal short-circuited into an empty finish (rounds 1-7 lost).
+  const messages: Message[] = [
+    { role: 'user', content: '<goal_round>\nRound: 1/4\n</goal_round>', source: { kind: 'goal', goalId: 'goal-first', round: 1 } } as unknown as Message,
+    { role: 'tool', toolCallId: 'agytc-bridge-goal-goal-first-1-abc', content: '{"ok":true}' } as unknown as Message,
+    { role: 'user', content: '<goal_round>\nRound: 1/4\n</goal_round>', source: { kind: 'goal', goalId: 'goal-second', round: 1 } } as unknown as Message,
+  ]
+  assert.equal(isGoalToolContinuation(messages), false, 'a fresh goal round must reach agy')
 })

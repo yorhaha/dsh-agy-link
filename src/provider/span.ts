@@ -16,7 +16,7 @@ import { readFullToolArgs, readStepThoughts } from '../host/agy-db.ts'
 import { getGitHeadContentAsync } from './mirror/git-head.ts'
 import { unwrapMcpTool } from './mirror/args.ts'
 import { ToolProjection } from './mapper/tool-projection.ts'
-import type { GoalContext } from '../host/dsh-goal.ts'
+import type { GoalContext, HostToolSupport } from '../host/dsh-goal.ts'
 
 /** What the span driver needs from the adapter (nothing more). */
 export interface SpanDeps {
@@ -202,8 +202,8 @@ export async function* driveSpan(
   cutOnTool: boolean,
   useCodeWrapper: boolean,
   goalContext?: GoalContext | null,
-  supportsGoalUpdate?: boolean,
-  supportsPlanExit?: boolean,
+  supportsGoalUpdate?: HostToolSupport,
+  supportsPlanExit?: HostToolSupport,
   signal?: AbortSignal,
   compactionNotice?: CompactionNotice,
   skipDbEnrichment = false,
@@ -241,8 +241,8 @@ export async function* driveSpanBody(
   cutOnTool: boolean,
   useCodeWrapper: boolean,
   goalContext?: GoalContext | null,
-  supportsGoalUpdate?: boolean,
-  supportsPlanExit?: boolean,
+  supportsGoalUpdate?: HostToolSupport,
+  supportsPlanExit?: HostToolSupport,
   signal?: AbortSignal,
   compactionNotice?: CompactionNotice,
   skipDbEnrichment = false,
