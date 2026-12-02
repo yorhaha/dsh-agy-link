@@ -83,6 +83,7 @@ export const es: AgyDictionary = {
   'question.recorded': 'Registrado: {value}',
   'account.proxyPlaceholder': 'URL de proxy dedicada (p. ej., http://127.0.0.1:7890; déjalo vacío para heredar la global)', 'account.aliasPlaceholder': 'Alias de la cuenta que se muestra en la tarjeta', 'aria.aliasInput': 'Alias de la cuenta', 'aria.proxyInput': 'URL de proxy exclusivo', 'aria.authCodeInput': 'Código de autorización o URL de devolución', 'aria.closeToast': 'Cerrar notificación',
   'account.expandOthers': 'Expandir cuotas Claude y GPT-OSS', 'account.collapseOthers': 'Contraer cuotas Claude y GPT-OSS', 'account.otherModels': 'Cuotas Claude / GPT',
+  'account.expandModels': 'Expandir detalles de modelos', 'account.collapseModels': 'Contraer detalles de modelos',
   'account.sync': 'Sincronizar', 'account.syncing': 'Sincronizando...', 'account.syncTitle': 'Actualizar esta cuenta (sincroniza correo, cuota y modelos tras cambiar de cuenta)',
   'account.models': 'Detalles por modelo:', 'account.clearCooldown': 'Borrar espera', 'account.clearCooldownDone': 'Espera borrada',
   'account.heading': 'Cuenta',

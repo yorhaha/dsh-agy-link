@@ -83,6 +83,7 @@ export const en: AgyDictionary = {
   'question.recorded': 'Recorded: {value}',
   'account.proxyPlaceholder': 'Dedicated proxy URL (e.g. http://127.0.0.1:7890; leave blank to inherit global)', 'account.aliasPlaceholder': 'Account alias shown on the card', 'aria.aliasInput': 'Account alias', 'aria.proxyInput': 'Dedicated proxy URL', 'aria.authCodeInput': 'Authorization code or callback URL', 'aria.closeToast': 'Dismiss notification',
   'account.expandOthers': 'Expand Claude & GPT-OSS quotas', 'account.collapseOthers': 'Collapse Claude & GPT-OSS quotas', 'account.otherModels': 'Claude / GPT quotas',
+  'account.expandModels': 'Expand model details', 'account.collapseModels': 'Collapse model details',
   'account.sync': 'Sync', 'account.syncing': 'Syncing...', 'account.syncTitle': 'Refresh this account (sync email, quota, and models after switching accounts)',
   'account.models': 'Per-model details:', 'account.clearCooldown': 'Clear cooldown', 'account.clearCooldownDone': 'Cooldown cleared',
   'account.heading': 'Account',

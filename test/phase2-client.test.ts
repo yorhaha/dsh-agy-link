@@ -628,3 +628,126 @@ test('AccountsPanel renames by clicking the label itself and always offers re-lo
   alias.props!.onClick!()
   assert.deepEqual(edited, ['acc_healthy'], 'clicking the label opens that account\'s alias editor')
 })
+
+// Access-driven card body (upstream #249 + #251): a family the account cannot
+// use has no bar and no expand entry, but a Gemini-only account keeps the
+// toggle for its own per-model breakdown instead of losing it.
+test('AccountsPanel shows only the quota families an account has access to', () => {
+  const now = Date.now()
+  const t = ((k: string) => k) as never
+  const handlers = {
+    moveAccount: async () => {},
+    setActiveAccount: async () => {},
+    beginReauth: async () => {},
+    removeAccount: async () => {},
+    toggleAccountEnabled: async () => {},
+    refreshQuota: async () => {},
+    warmupAccount: async () => {},
+    saveProxy: async () => {},
+    saveAlias: async () => {},
+    clearCooldown: async () => {},
+  } as never
+  const render = (acc: Record<string, unknown>, expanded: boolean, models?: Array<{ id: string; name: string }>) =>
+    JSON.stringify(AccountsPanel({
+      t,
+      pool: { accounts: [acc], primaryAccountId: acc.id } as never,
+      accounts: [acc] as never,
+      ...(models ? { accountModels: { [String(acc.id)]: models } as never } : {}),
+      loadingAction: null,
+      quotaRefreshing: [],
+      proxyInputs: {},
+      setProxyInputs: () => {},
+      editingProxyId: null,
+      setEditingProxyId: () => {},
+      aliasInputs: {},
+      setAliasInputs: () => {},
+      editingAliasId: null,
+      setEditingAliasId: () => {},
+      expandedModels: expanded ? { [String(acc.id)]: true } : {},
+      toggleExpand: () => {},
+      handlers,
+    }))
+
+  const geminiOnly = {
+    id: 'acc_gemini_only',
+    alias: 'Gemini Only',
+    dir: '/tmp/g',
+    enabled: true,
+    createdAt: 1,
+    cooldowns: {},
+    quotas: {
+      google: { remainingFraction: 0.9, resetTime: new Date(now + 3_600_000).toISOString(), updatedAt: now },
+    },
+  }
+
+  // No Claude / GPT-OSS access and nothing else to show: no expand entry at all.
+  const emptyCollapsed = render(geminiOnly, false)
+  assert.equal(emptyCollapsed.includes('account.expandOthers'), false, 'no Claude/GPT-OSS label without access')
+  assert.equal(emptyCollapsed.includes('account.expandModels'), false, 'no expand entry when there is nothing to expand')
+  const emptyExpanded = render(geminiOnly, true)
+  assert.equal(emptyExpanded.includes('Claude'), false, 'no Claude bar without access')
+  assert.equal(emptyExpanded.includes('GPT-OSS'), false, 'no GPT-OSS bar without access')
+
+  // Gemini-only WITH discovered model details: keeps the toggle, relabelled.
+  const catalog = [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }]
+  const catalogCollapsed = render(geminiOnly, false, catalog)
+  assert.equal(catalogCollapsed.includes('account.expandOthers'), false, 'must not mention Claude/GPT-OSS')
+  assert.ok(catalogCollapsed.includes('account.expandModels'), 'keeps the toggle for model details')
+  const catalogExpanded = render(geminiOnly, true, catalog)
+  assert.ok(catalogExpanded.includes('account.collapseModels'), 'expanded label follows the same choice')
+  assert.ok(catalogExpanded.includes('Gemini 4 Neon'), 'per-model details still render')
+  assert.equal(catalogExpanded.includes('Claude'), false, 'still no Claude bar')
+
+  // Claude only: the entry keeps its original wording, and only its own bar renders.
+  const claudeOnly = {
+    ...geminiOnly,
+    id: 'acc_claude_only',
+    quotas: {
+      google: { remainingFraction: 0.9, updatedAt: now },
+      anthropic: { remainingFraction: 0.75, updatedAt: now },
+    },
+  }
+  assert.ok(render(claudeOnly, false).includes('account.expandOthers'), 'Claude access keeps the section')
+  const claudeExpanded = render(claudeOnly, true)
+  assert.ok(claudeExpanded.includes('Claude'), 'Claude bar renders')
+  assert.equal(claudeExpanded.includes('GPT-OSS'), false, 'GPT-OSS bar stays hidden')
+
+  // Both families: both bars.
+  const both = {
+    ...geminiOnly,
+    id: 'acc_both',
+    quotas: {
+      google: { remainingFraction: 0.9, updatedAt: now },
+      anthropic: { remainingFraction: 0.75, updatedAt: now },
+      openai: { remainingFraction: 0.5, updatedAt: now },
+    },
+  }
+  const bothExpanded = render(both, true)
+  assert.ok(bothExpanded.includes('Claude'), 'Claude bar renders')
+  assert.ok(bothExpanded.includes('GPT-OSS'), 'GPT-OSS bar renders')
+
+  // Stale mirrored buckets and a leftover cooldown must not outvote the catalog.
+  const staleRevoked = {
+    ...both,
+    id: 'acc_stale_revoked',
+    cooldowns: { anthropic: { cooldownUntil: now + 3_600_000, reason: '429', consecutiveFailures: 1 } },
+  }
+  const revokedCatalog = [{ id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
+  const revokedCollapsed = render(staleRevoked, false, revokedCatalog)
+  assert.equal(revokedCollapsed.includes('account.expandOthers'), false, 'catalog without Claude/GPT-OSS wins over stale buckets')
+  assert.ok(revokedCollapsed.includes('account.expandModels'), 'model details stay reachable')
+  assert.equal(revokedCollapsed.includes('account.collapsedCoolingHint'), false, 'no cooling hint for a family the account cannot use')
+  const revokedExpanded = render(staleRevoked, true, revokedCatalog)
+  assert.ok(revokedExpanded.includes('Gemini 4 Hydrogen'), 'Gemini details render')
+  assert.equal(revokedExpanded.includes('Claude'), false, 'stale Claude bar hidden')
+  assert.equal(revokedExpanded.includes('GPT-OSS'), false, 'stale GPT-OSS bar hidden')
+
+  // Catalog knows Claude but not GPT-OSS: the mirrored openai bucket does not win.
+  const claudeCatalog = [
+    { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+    { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  ]
+  const claudeCatalogExpanded = render(both, true, claudeCatalog)
+  assert.ok(claudeCatalogExpanded.includes('Claude'), 'Claude bar renders from catalog')
+  assert.equal(claudeCatalogExpanded.includes('GPT-OSS'), false, 'GPT-OSS bar hidden when absent from catalog')
+})

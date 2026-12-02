@@ -5,7 +5,7 @@
 // Rendering lives here; async actions come in as handlers from useAccounts so
 // busy scoping and host-derived progress survive tab switches and reloads.
 
-import { buildAccountModelRows, type AccountModelDisplayItem } from '../../common/account-models.ts';
+import { accountHasFamilyAccess, buildAccountModelRows, type AccountModelDisplayItem } from '../../common/account-models.ts';
 import { argonSharesGoogleGroup, type AccountPlanTier, type AccountPoolData, type ManagedAccount } from '../../common/pool-types.ts';
 import { resolveFamilyActiveIds } from './active-account-ids.ts';
 import { accountDisplayAlias as aliasOf, type AliasTranslator } from './account-alias.ts';
@@ -91,7 +91,13 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 		};
 		const displayAlias = accountDisplayAlias(acc, accIndex, t);
 
+		// Access is decided once per card: a family the account cannot use has no
+		// bar and no expand entry, but a Gemini-only account keeps the toggle for
+		// its own per-model breakdown (upstream #249 + #251 follow-up).
+		const hasClaude = accountHasFamilyAccess(acc, 'anthropic', accountModels?.[acc.id], now);
+		const hasOpenAi = accountHasFamilyAccess(acc, 'openai', accountModels?.[acc.id], now);
 		const childModels = buildAccountModelRows(acc, accountModels?.[acc.id]);
+		const canExpand = hasClaude || hasOpenAi || childModels.length > 0;
 		const renderQuotaBar = (label: string, familyKey: QuotaFamily): unknown => {
 			const cooling = isFamilyCooling(acc, familyKey, now);
 			const isFamActive = Boolean(acc.enabled && !isAuthRequired && !cooling && activeIds[familyKey] === acc.id);
@@ -102,7 +108,7 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 			});
 		};
 		const collapsedCoolingNames = (['anthropic', 'openai'] as const)
-			.filter((fam) => isFamilyCooling(acc, fam, now))
+			.filter((fam) => (fam === 'anthropic' ? hasClaude : hasOpenAi) && isFamilyCooling(acc, fam, now))
 			.map((fam) => (fam === 'anthropic' ? 'Claude' : 'GPT-OSS'));
 
 		return h('div', {
@@ -118,7 +124,7 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 				renderQuotaUnavailableNote(t, acc),
 				renderQuotaBar('Gemini', 'google'),
 				(acc.quotas.argon || (!argonSharesGoogleGroup(acc) && isFamilyInCooldown(acc, 'argon', now))) ? renderQuotaBar('Argon', 'argon') : null,
-				h(Button, {
+				canExpand ? h(Button, {
 					variant: 'dashed',
 					style: {
 						color: isExpanded ? 'var(--dsw-alias-state-business-primary, #3b82f6)' : 'var(--agy-text-secondary)',
@@ -130,14 +136,14 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 					onClick: () => toggleExpand(acc.id),
 				},
 					uiIcon(isExpanded ? 'chevronUp' : 'chevronDown', 10),
-					h('span', null, isExpanded ? t('account.collapseOthers') : t('account.expandOthers')),
+					h('span', null, t((hasClaude || hasOpenAi) ? (isExpanded ? 'account.collapseOthers' : 'account.expandOthers') : (isExpanded ? 'account.collapseModels' : 'account.expandModels'))),
 					!isExpanded && collapsedCoolingNames.length > 0
 						? h('span', { style: { color: '#f59e0b', fontWeight: 700 } }, t('account.collapsedCoolingHint', { families: collapsedCoolingNames.join(', ') }))
 						: null,
-				),
-				isExpanded ? h('div', { key: 'expanded-details' },
-					renderQuotaBar('Claude', 'anthropic'),
-					renderQuotaBar('GPT-OSS', 'openai'),
+				) : null,
+				canExpand && isExpanded ? h('div', { key: 'expanded-details' },
+					hasClaude ? renderQuotaBar('Claude', 'anthropic') : null,
+					hasOpenAi ? renderQuotaBar('GPT-OSS', 'openai') : null,
 					childModels.length > 0 ? renderChildModels(t, childModels) : null,
 				) : null,
 			),
