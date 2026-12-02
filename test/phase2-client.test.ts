@@ -464,7 +464,7 @@ test('resolveSessionGoal tracks edit operations and resolveSessionPlanMode track
   assert.equal(resolveSessionPlanMode(planCtx, 'missing'), undefined)
 })
 
-test('AccountsPanel shows collapsed cooling hint, host-synced spinners, and explicit-only proxy pill', () => {
+test('AccountsPanel shows a cooling family without expanding, marks host-synced refreshes, and labels only a per-account proxy', () => {
   const t = ((k: string, vars?: Record<string, string | number>) =>
     vars ? `${k}:${JSON.stringify(vars)}` : k) as never
   const now = Date.now()
@@ -476,7 +476,8 @@ test('AccountsPanel shows collapsed cooling hint, host-synced spinners, and expl
     clearCooldown: async () => {},
   }
 
-  // 1. Account with only global pool.systemProxy (no acc.proxyUrl) and cooling Claude while collapsed.
+  // 1. Account with only the global pool.systemProxy (no acc.proxyUrl) plus a
+  //    cooling Claude family.
   const accInheritedProxy = {
     id: 'acc_inh',
     alias: 'inh',
@@ -489,7 +490,7 @@ test('AccountsPanel shows collapsed cooling hint, host-synced spinners, and expl
       anthropic: { remainingFraction: 0, resetTime: new Date(now + 60_000).toISOString(), updatedAt: now },
     },
   }
-  // 2. Account with explicit per-account proxyUrl and healthy quotas.
+  // 2. Account with an explicit per-account proxyUrl and healthy quotas.
   const accExplicitProxy = {
     id: 'acc_exp',
     alias: 'exp',
@@ -503,12 +504,12 @@ test('AccountsPanel shows collapsed cooling hint, host-synced spinners, and expl
     },
   }
 
-  const treeNoExplicit = JSON.stringify(AccountsPanel({
+  const render = (acc: Record<string, unknown>, refreshing: string[]) => JSON.stringify(AccountsPanel({
     t,
-    pool: { accounts: [accInheritedProxy], primaryAccountId: 'acc_inh', systemProxy: 'http://sys:8080' } as never,
-    accounts: [accInheritedProxy] as never,
+    pool: { accounts: [acc], primaryAccountId: String(acc.id), systemProxy: 'http://sys:8080' } as never,
+    accounts: [acc] as never,
     loadingAction: null,
-    quotaRefreshing: ['acc_inh'],
+    quotaRefreshing: refreshing,
     proxyInputs: {},
     setProxyInputs: () => {},
     editingProxyId: null,
@@ -521,36 +522,21 @@ test('AccountsPanel shows collapsed cooling hint, host-synced spinners, and expl
     toggleExpand: () => {},
     handlers: baseHandlers,
   }))
-  assert.ok(treeNoExplicit.includes('account.collapsedCoolingHint'), 'collapsed card must hint when Claude/GPT-OSS is cooling')
-  assert.ok(treeNoExplicit.includes('Claude'), 'collapsed hint must name cooling collapsed family')
-  assert.equal(treeNoExplicit.includes('status.proxy'), false, 'global systemProxy must not render redundant [status.proxy] badge')
-  assert.ok(treeNoExplicit.includes('agy-shimmer-track'), 'quotaRefreshing keeps host-synced spinner/shimmer across modal reopen when loadingAction is null')
 
-  const treeExplicit = JSON.stringify(AccountsPanel({
-    t,
-    pool: { accounts: [accExplicitProxy], primaryAccountId: 'acc_exp', systemProxy: 'http://sys:8080' } as never,
-    accounts: [accExplicitProxy] as never,
-    loadingAction: null,
-    quotaRefreshing: [],
-    proxyInputs: {},
-    setProxyInputs: () => {},
-    editingProxyId: null,
-    setEditingProxyId: () => {},
-    aliasInputs: {},
-    setAliasInputs: () => {},
-    editingAliasId: null,
-    setEditingAliasId: () => {},
-    expandedModels: {},
-    toggleExpand: () => {},
-    handlers: baseHandlers,
-  }))
-  assert.ok(treeExplicit.includes('status.proxy'), 'explicit per-account proxyUrl renders [status.proxy] pill')
+  const treeNoExplicit = render(accInheritedProxy, ['acc_inh'])
+  // Every family the account can use is on screen, so a cooling one needs no
+  // disclosure to be noticed — it states its cooldown and offers the fix inline.
+  assert.ok(treeNoExplicit.includes('status.cooldown'), 'a cooling family is visible without expanding')
+  assert.ok(treeNoExplicit.includes('account.clearCooldown'), 'the cooldown fix is reachable inline')
+  assert.ok(treeNoExplicit.includes('Claude'), 'the cooling family is named')
+  assert.equal(treeNoExplicit.includes('status.proxy'), false, 'global systemProxy must not render a per-account proxy label')
+  assert.ok(treeNoExplicit.includes('"data-busy":"true"'), 'a host-reported refresh marks the quota rows busy')
 
-})
+  const treeExplicit = render(accExplicitProxy, [])
+  assert.ok(treeExplicit.includes('status.proxy'), 'an explicit per-account proxyUrl renders the proxy label')
+  assert.equal(treeExplicit.includes('"data-busy":"true"'), false, 'an idle account has no busy marker')
+}),
 
-
-// Inline rename: the account label IS the affordance — no separate "Rename"
-// button — and re-login stays available on a healthy account.
 test('AccountsPanel renames by clicking the label itself and always offers re-login', () => {
   const now = Date.now()
   const healthy = {
@@ -596,7 +582,7 @@ test('AccountsPanel renames by clicking the label itself and always offers re-lo
     handlers: {
       beginReauth: async () => {},
       refreshQuota: async () => {},
-        saveProxy: async () => {},
+      saveProxy: async () => {},
       saveAlias: async () => {},
       clearCooldown: async () => {},
     },
@@ -618,7 +604,7 @@ test('AccountsPanel renames by clicking the label itself and always offers re-lo
       return null
     }
     const el = node as El
-    if (typeof el.props?.className === 'string' && el.props.className.includes('agy-card-alias')) return el
+    if (el.props?.className === 'agy-acct-name') return el
     return findAlias(el.props?.children, depth + 1)
   }
 
@@ -627,22 +613,13 @@ test('AccountsPanel renames by clicking the label itself and always offers re-lo
   assert.equal(typeof alias.props?.onClick, 'function', 'the label must carry a click handler')
   alias.props!.onClick!()
   assert.deepEqual(edited, ['acc_healthy'], 'clicking the label opens that account\'s alias editor')
-})
-
-// Access-driven card body (upstream #249 + #251): a family the account cannot
-// use has no bar and no expand entry, but a Gemini-only account keeps the
-// toggle for its own per-model breakdown instead of losing it.
+}),
 test('AccountsPanel shows only the quota families an account has access to', () => {
   const now = Date.now()
   const t = ((k: string) => k) as never
   const handlers = {
-    moveAccount: async () => {},
-    setActiveAccount: async () => {},
     beginReauth: async () => {},
-    removeAccount: async () => {},
-    toggleAccountEnabled: async () => {},
     refreshQuota: async () => {},
-    warmupAccount: async () => {},
     saveProxy: async () => {},
     saveAlias: async () => {},
     clearCooldown: async () => {},
@@ -680,25 +657,21 @@ test('AccountsPanel shows only the quota families an account has access to', () 
     },
   }
 
-  // No Claude / GPT-OSS access and nothing else to show: no expand entry at all.
-  const emptyCollapsed = render(geminiOnly, false)
-  assert.equal(emptyCollapsed.includes('account.expandOthers'), false, 'no Claude/GPT-OSS label without access')
-  assert.equal(emptyCollapsed.includes('account.expandModels'), false, 'no expand entry when there is nothing to expand')
-  const emptyExpanded = render(geminiOnly, true)
-  assert.equal(emptyExpanded.includes('Claude'), false, 'no Claude bar without access')
-  assert.equal(emptyExpanded.includes('GPT-OSS'), false, 'no GPT-OSS bar without access')
+  // Families are never behind a disclosure: what the account can use is on screen.
+  const geminiOnlyTree = render(geminiOnly, false)
+  assert.ok(geminiOnlyTree.includes('Gemini'), 'the Gemini family always renders')
+  assert.equal(geminiOnlyTree.includes('Claude'), false, 'no Claude bar without access')
+  assert.equal(geminiOnlyTree.includes('GPT-OSS'), false, 'no GPT-OSS bar without access')
+  assert.equal(geminiOnlyTree.includes('account.models'), false, 'no model-detail toggle without model data')
 
-  // Gemini-only WITH discovered model details: keeps the toggle, relabelled.
+  // A Gemini-only account WITH discovered model details keeps that disclosure.
   const catalog = [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }]
-  const catalogCollapsed = render(geminiOnly, false, catalog)
-  assert.equal(catalogCollapsed.includes('account.expandOthers'), false, 'must not mention Claude/GPT-OSS')
-  assert.ok(catalogCollapsed.includes('account.expandModels'), 'keeps the toggle for model details')
+  assert.ok(render(geminiOnly, false, catalog).includes('account.models'), 'model detail stays reachable')
   const catalogExpanded = render(geminiOnly, true, catalog)
-  assert.ok(catalogExpanded.includes('account.collapseModels'), 'expanded label follows the same choice')
-  assert.ok(catalogExpanded.includes('Gemini 4 Neon'), 'per-model details still render')
+  assert.ok(catalogExpanded.includes('Gemini 4 Neon'), 'per-model details render when expanded')
   assert.equal(catalogExpanded.includes('Claude'), false, 'still no Claude bar')
 
-  // Claude only: the entry keeps its original wording, and only its own bar renders.
+  // Claude access alone: its bar renders immediately, GPT-OSS stays hidden.
   const claudeOnly = {
     ...geminiOnly,
     id: 'acc_claude_only',
@@ -707,10 +680,9 @@ test('AccountsPanel shows only the quota families an account has access to', () 
       anthropic: { remainingFraction: 0.75, updatedAt: now },
     },
   }
-  assert.ok(render(claudeOnly, false).includes('account.expandOthers'), 'Claude access keeps the section')
-  const claudeExpanded = render(claudeOnly, true)
-  assert.ok(claudeExpanded.includes('Claude'), 'Claude bar renders')
-  assert.equal(claudeExpanded.includes('GPT-OSS'), false, 'GPT-OSS bar stays hidden')
+  const claudeTree = render(claudeOnly, false)
+  assert.ok(claudeTree.includes('Claude'), 'Claude bar renders without expanding')
+  assert.equal(claudeTree.includes('GPT-OSS'), false, 'GPT-OSS bar stays hidden')
 
   // Both families: both bars.
   const both = {
@@ -722,9 +694,9 @@ test('AccountsPanel shows only the quota families an account has access to', () 
       openai: { remainingFraction: 0.5, updatedAt: now },
     },
   }
-  const bothExpanded = render(both, true)
-  assert.ok(bothExpanded.includes('Claude'), 'Claude bar renders')
-  assert.ok(bothExpanded.includes('GPT-OSS'), 'GPT-OSS bar renders')
+  const bothTree = render(both, false)
+  assert.ok(bothTree.includes('Claude'), 'Claude bar renders')
+  assert.ok(bothTree.includes('GPT-OSS'), 'GPT-OSS bar renders')
 
   // Stale mirrored buckets and a leftover cooldown must not outvote the catalog.
   const staleRevoked = {
@@ -733,21 +705,17 @@ test('AccountsPanel shows only the quota families an account has access to', () 
     cooldowns: { anthropic: { cooldownUntil: now + 3_600_000, reason: '429', consecutiveFailures: 1 } },
   }
   const revokedCatalog = [{ id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }]
-  const revokedCollapsed = render(staleRevoked, false, revokedCatalog)
-  assert.equal(revokedCollapsed.includes('account.expandOthers'), false, 'catalog without Claude/GPT-OSS wins over stale buckets')
-  assert.ok(revokedCollapsed.includes('account.expandModels'), 'model details stay reachable')
-  assert.equal(revokedCollapsed.includes('account.collapsedCoolingHint'), false, 'no cooling hint for a family the account cannot use')
-  const revokedExpanded = render(staleRevoked, true, revokedCatalog)
-  assert.ok(revokedExpanded.includes('Gemini 4 Hydrogen'), 'Gemini details render')
-  assert.equal(revokedExpanded.includes('Claude'), false, 'stale Claude bar hidden')
-  assert.equal(revokedExpanded.includes('GPT-OSS'), false, 'stale GPT-OSS bar hidden')
+  const revokedTree = render(staleRevoked, true, revokedCatalog)
+  assert.equal(revokedTree.includes('Claude'), false, 'catalog without Claude/GPT-OSS wins over stale buckets')
+  assert.equal(revokedTree.includes('GPT-OSS'), false, 'stale GPT-OSS bar hidden')
+  assert.ok(revokedTree.includes('Gemini 4 Hydrogen'), 'Gemini details render')
 
   // Catalog knows Claude but not GPT-OSS: the mirrored openai bucket does not win.
   const claudeCatalog = [
     { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
     { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
   ]
-  const claudeCatalogExpanded = render(both, true, claudeCatalog)
-  assert.ok(claudeCatalogExpanded.includes('Claude'), 'Claude bar renders from catalog')
-  assert.equal(claudeCatalogExpanded.includes('GPT-OSS'), false, 'GPT-OSS bar hidden when absent from catalog')
+  const claudeCatalogTree = render(both, true, claudeCatalog)
+  assert.ok(claudeCatalogTree.includes('Claude'), 'Claude bar renders from catalog')
+  assert.equal(claudeCatalogTree.includes('GPT-OSS'), false, 'GPT-OSS bar hidden when absent from catalog')
 })

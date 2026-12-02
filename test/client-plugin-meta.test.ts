@@ -53,12 +53,18 @@ test('locale meta files parse with non-empty meta.title and meta.description', (
 
 test('console dictionary keys exist in every shipped language', () => {
   const languages: Record<string, Record<string, string>> = { zh, en, es, ptBR };
+  // Every key the shared console reads, in every shipped language. Keys that
+  // only described removed chrome (page subtitle, section lede, chip hint) were
+  // deleted with it, so this list is the copy contract that still has a reader.
   const required = [
-    'page.subtitle', 'status.ready', 'status.needsAuth', 'account.add',
-    'header.refreshQuota', 'quota.fiveHour', 'quota.weekly', 'permission.label',
-    'config.defaultEffort', 'config.defaultEffortDesc',
+    'section.label', 'status.ready', 'status.needsAuth', 'status.loading',
+    'account.add', 'account.empty', 'account.models',
+    'header.refreshQuota', 'quota.fiveHour', 'quota.weekly',
+    'config.defaultEffort', 'config.experimental',
     'effort.auto', 'effort.low', 'effort.medium', 'effort.high',
-    'account.heading',
+    'models.label', 'models.allVisible', 'models.clearSelection', 'models.deniedTag',
+    'tab.accounts', 'tab.models', 'tab.runtime',
+    'section.modelCatalog', 'section.thinkingOrchestrator', 'section.execution', 'section.slashCommands',
   ];
   for (const [lang, dict] of Object.entries(languages)) {
     for (const key of required) {

@@ -144,7 +144,11 @@ test('mounted panel subscribes to locale revisions and exposes localized accessi
   assert.equal(rerenders, 1)
   const rendered = component!() as { children: unknown[] }
   const text = JSON.stringify(rendered)
-  assert.match(text, /Carregando o status do Antigravity/)
+  // The loading line is part of the copy contract; assert against the dictionary
+  // so a copy edit cannot silently fall back to English.
+  const loading = ptBR['status.loading']
+  assert.notEqual(loading, en['status.loading'], 'the pt-BR loading line is a real translation')
+  assert.ok(text.includes(JSON.stringify(loading)), `expected the pt-BR loading line, got: ${text.slice(0, 200)}`)
 })
 
 test('safe dynamic auth codes and localized duration units have complete dictionaries', () => {

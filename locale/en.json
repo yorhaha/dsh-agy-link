@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Antigravity Link",
-    "description": "Stream Gemini / Claude / GPT-OSS subscriptions from Google Antigravity (agy CLI) into DSH — multi-account pool, live quota dashboards, thinking, tool activity and in-GUI Google OAuth."
+    "description": "Stream Gemini / Claude / GPT-OSS subscriptions from Google Antigravity (agy CLI) into DSH — one Google account, per-family and per-model quota panels, thinking, tool activity and in-GUI Google OAuth."
   }
 }

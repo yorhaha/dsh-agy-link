@@ -64,9 +64,10 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
     handlers: noopHandlers,
   }))
 
-  // Google is cooling, but Argon is 100% healthy -> card remains available (green), not amber.
-  assert.ok(tree.includes('#10b981'), 'account with healthy Argon stays green even when Gemini is cooling')
-  assert.equal(tree.includes('#f59e0b') && !tree.includes('rgba(245, 158, 11'), false)
+  // Google is cooling, but Argon is 100% healthy -> the account is still usable.
+  // The dot carries the state as a token name (`data-tone`), so the colour itself
+  // lives in the stylesheet instead of a literal in the panel.
+  assert.ok(tree.includes('"data-tone":"ok"'), 'account with healthy Argon stays ok even when Gemini is cooling')
   assert.ok(tree.includes('status.cooldown'), 'cooling family renders unified cooldown badge')
   assert.ok(tree.includes('account.clearCooldown'), 'cooling family exposes clear-cooldown action')
   assert.equal(tree.includes('account.setActive'), false, 'the per-family pin died with the pool')
@@ -102,7 +103,7 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
     toggleExpand: () => {},
     handlers: noopHandlers,
   }))
-  assert.ok(fullTree.includes('#f59e0b'), 'account where ALL known families are cooling renders amber dot')
+  assert.ok(fullTree.includes('"data-tone":"warn"'), 'account where ALL known families are cooling renders a warn dot')
   assert.equal(fullTree.includes('account.setActive'), false, 'setActive hidden across all cooling families')
 
   const barTree = JSON.stringify(renderFamilyQuotaBar(t, 'Gemini', 'google', benchedAcc as never, false, {
@@ -137,7 +138,7 @@ test('per-family cooling isolates card dot color, renders unified cooldown actio
     toggleExpand: () => {},
     handlers: noopHandlers,
   }))
-  assert.ok(clearedTree.includes('#10b981'), 'cleared quota gate restores green dot')
+  assert.ok(clearedTree.includes('"data-tone":"ok"'), 'cleared quota gate restores the ok dot')
   assert.equal(clearedTree.includes('status.cooldown'), false)
   assert.equal(clearedTree.includes('account.setActive'), false, 'no pin control comes back after the gate clears')
 })

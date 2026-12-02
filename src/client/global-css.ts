@@ -1,521 +1,566 @@
-// Global stylesheet for the Antigravity console and plugins-page dashboard.
-// Kept as one template literal: the theme tokens, keyframes, modal-isolation
-// rules and the phone-web overrides all target the same `agy-*` class names.
+// Shared console primitives and the phone rules.
+//
+// Three rules keep this file honest:
+//
+//   1. Every colour is an `--agy-*` token from `console-tokens.ts`, which is a
+//      thin alias layer over the host's `--dsw-alias-*` theme. Nothing here
+//      paints a literal brand colour, so light/dark/themed shells all read
+//      correctly and the palette has ONE source of truth.
+//   2. These classes are global on purpose: the same components render inside
+//      the sidebar page AND inside the plugins-page card, so selectors must not
+//      depend on a `.agy2-root` ancestor.
+//   3. One primitive per shape. A row is a row, a switch is a switch; no
+//      component invents its own padding or radius inline.
 
-export const GLOBAL_CSS = `
+import { TOKENS_CSS } from './console-tokens.ts';
+
+export const GLOBAL_CSS = TOKENS_CSS + `
 @keyframes agy-spin {
 	0% { transform: rotate(0deg); }
 	100% { transform: rotate(360deg); }
 }
 
-:root, body {
-	--agy-font-family: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif);
-	--agy-bg-panel: var(--dsw-alias-bg-layer-2, #ffffff);
-	--agy-bg-card: var(--dsw-alias-bg-layer-2, #ffffff);
-	--agy-bg-card-primary: #f0f7ff;
-	--agy-bg-header: var(--dsw-alias-bg-layer-1, #f8fafc);
-	--agy-bg-box: var(--dsw-alias-bg-layer-1, #f8fafc);
-	--agy-bg-subbox: var(--dsw-alias-bg-layer-3, #f1f5f9);
-	--agy-bg-input: var(--dsw-alias-bg-layer-1, #ffffff);
-	--agy-bg-btn: var(--dsw-alias-bg-layer-3, #f1f5f9);
-	--agy-bg-btn-hover: var(--dsw-alias-interactive-bg-hover, #e2e8f0);
-	--agy-bg-btn-primary: var(--dsw-alias-state-business-primary, #2563eb);
-	--agy-bg-progress-track: #e2e8f0;
-
-	--agy-border-card: var(--dsw-alias-border-l2, #e2e8f0);
-	--agy-border-card-primary: #3b82f6;
-	--agy-border-box: var(--dsw-alias-border-l1, #e2e8f0);
-	--agy-border-subbox: var(--dsw-alias-border-l2, #cbd5e1);
-	--agy-border-input: var(--dsw-alias-border-l2, #cbd5e1);
-	--agy-border-input-focus: var(--dsw-alias-state-business-primary, #2563eb);
-	--agy-border-btn: var(--dsw-alias-border-l2, #cbd5e1);
-	--agy-border-btn-primary: #2563eb;
-	--agy-border-divider: var(--dsw-alias-border-l2, #e2e8f0);
-
-	--agy-text-primary: var(--dsw-alias-label-primary, #0f172a);
-	--agy-text-secondary: var(--dsw-alias-label-secondary, #334155);
-	--agy-text-tertiary: var(--dsw-alias-label-tertiary, #64748b);
-	--agy-text-muted: var(--dsw-alias-label-caption, #94a3b8);
-	--agy-text-btn: var(--dsw-alias-label-primary, #0f172a);
-	--agy-text-btn-primary: #ffffff;
-	--agy-text-window-label: #2563eb;
-
-	--agy-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05);
-	--agy-shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.08);
-	--agy-shadow-card-primary: 0 0 0 1px #3b82f6, 0 4px 14px rgba(37, 99, 235, 0.12);
-
-	/* Badges */
-	--agy-badge-primary-bg: #dbeafe;
-	--agy-badge-primary-text: #1e40af;
-	--agy-badge-primary-border: #60a5fa;
-
-	--agy-badge-tag-bg: #f1f5f9;
-	--agy-badge-tag-text: #334155;
-	--agy-badge-tag-border: #cbd5e1;
-
-	--agy-badge-email-bg: #eff6ff;
-	--agy-badge-email-text: #1d4ed8;
-	--agy-badge-email-border: #bfdbfe;
-
-	--agy-badge-proxy-bg: #ecfdf5;
-	--agy-badge-proxy-text: #047857;
-	--agy-badge-proxy-border: #a7f3d0;
-
-	--agy-badge-ready-bg: #ecfdf5;
-	--agy-badge-ready-text: #047857;
-	--agy-badge-ready-border: #a7f3d0;
-
-	--agy-badge-warn-bg: #fef6e7;
-	--agy-badge-warn-text: #b8791a; --agy-badge-warn-border: #f5d9a3;
-
-	--agy-badge-unready-bg: #eff6ff;
-	--agy-badge-unready-text: #1d4ed8;
-	--agy-badge-unready-border: #bfdbfe;
-
-	/* Quota status pills */
-	--agy-quota-high-bg: #ecfdf5;
-	--agy-quota-high-text: #047857;
-	--agy-quota-high-border: #a7f3d0;
-	--agy-quota-med-bg: #fffbeb;
-	--agy-quota-med-text: #b45309;
-	--agy-quota-med-border: #fde68a;
-	--agy-quota-low-bg: #fef2f2;
-	--agy-quota-low-text: #b91c1c;
-	--agy-quota-low-border: #fecaca;
-	--agy-quota-none-bg: #f1f5f9;
-	--agy-quota-none-text: #64748b;
-	--agy-quota-none-border: #cbd5e1;
-
-	/* Danger button */
-	--agy-danger-bg: #fef2f2;
-	--agy-danger-text: #b91c1c;
-	--agy-danger-border: #fecaca;
-	--agy-danger-hover-bg: #fee2e2;
-
-	/* Warning banner */
-	--agy-warn-bg: #fffbeb;
-	--agy-warn-text: #92400e;
-	--agy-warn-border: #fcd34d;
-	--agy-warn-btn-bg: #fef3c7;
-	--agy-warn-btn-text: #92400e;
-	--agy-warn-btn-border: #f59e0b;
-
-	/* Toast notices */
-	--agy-toast-success-bg: #ecfdf5;
-	--agy-toast-success-text: #065f46;
-	--agy-toast-success-border: #6ee7b7;
-	--agy-toast-info-bg: #eff6ff;
-	--agy-toast-info-text: #1e40af;
-	--agy-toast-info-border: #93c5fd;
-	--agy-toast-warn-bg: #fffbeb;
-	--agy-toast-warn-text: #92400e;
-	--agy-toast-warn-border: #fcd34d;
-	--agy-toast-error-bg: #fef2f2;
-	--agy-toast-error-text: #991b1b;
-	--agy-toast-error-border: #fca5a5;
-
-	/* Auth Modal / Box */
-	--agy-auth-box-bg: #f0f7ff;
-	--agy-auth-box-border: #3b82f6;
-
-	/* Segment control */
-	--agy-seg-group-bg: #e2e8f0;
-	--agy-seg-group-border: #cbd5e1;
-	--agy-seg-btn-text: #475569;
-	--agy-seg-btn-active-bg: var(--dsw-alias-state-business-primary, #2563eb);
-	--agy-seg-btn-active-text: #ffffff;
-	--agy-seg-danger-bg: #dc2626;
-	--agy-seg-danger-text: #ffffff;
-	--agy-seg-danger-border: #b91c1c;
-}
-
-body[data-ds-dark-theme],
-body.dark,
-[data-theme="dark"] {
-	--agy-bg-panel: var(--dsw-alias-bg-layer-2, #0f172a);
-	--agy-bg-card: var(--dsw-alias-bg-layer-2, #1e293b);
-	--agy-bg-card-primary: #111d33;
-	--agy-bg-header: var(--dsw-alias-bg-layer-1, #1e293b);
-	--agy-bg-box: var(--dsw-alias-bg-layer-1, #0f172a);
-	--agy-bg-subbox: var(--dsw-alias-bg-layer-3, #090d16);
-	--agy-bg-input: var(--dsw-alias-bg-layer-3, #090d16);
-	--agy-bg-btn: var(--dsw-alias-bg-layer-3, #334155);
-	--agy-bg-btn-hover: var(--dsw-alias-interactive-bg-hover, #475569);
-	--agy-bg-btn-primary: var(--dsw-alias-state-business-primary, #2563eb);
-	--agy-bg-progress-track: #1e293b;
-
-	--agy-border-card: var(--dsw-alias-border-l2, #334155);
-	--agy-border-card-primary: #3b82f6;
-	--agy-border-box: var(--dsw-alias-border-l1, #1e293b);
-	--agy-border-subbox: var(--dsw-alias-border-l2, #334155);
-	--agy-border-input: var(--dsw-alias-border-l2, #334155);
-	--agy-border-input-focus: #3b82f6;
-	--agy-border-btn: var(--dsw-alias-border-l2, #475569);
-	--agy-border-btn-primary: #3b82f6;
-	--agy-border-divider: var(--dsw-alias-border-l2, #334155);
-
-	--agy-text-primary: var(--dsw-alias-label-primary, #f8fafc);
-	--agy-text-secondary: var(--dsw-alias-label-secondary, #cbd5e1);
-	--agy-text-tertiary: var(--dsw-alias-label-tertiary, #94a3b8);
-	--agy-text-muted: var(--dsw-alias-label-caption, #64748b);
-	--agy-text-btn: var(--dsw-alias-label-primary, #ffffff);
-	--agy-text-btn-primary: #ffffff;
-	--agy-text-window-label: #93c5fd;
-
-	--agy-shadow-card: 0 2px 8px rgba(0, 0, 0, 0.3);
-	--agy-shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.4);
-	--agy-shadow-card-primary: 0 0 16px rgba(59, 130, 246, 0.25);
-
-	/* Badges */
-	--agy-badge-primary-bg: #1e3a8a;
-	--agy-badge-primary-text: #93c5fd;
-	--agy-badge-primary-border: #3b82f6;
-
-	--agy-badge-tag-bg: #0f172a;
-	--agy-badge-tag-text: #cbd5e1;
-	--agy-badge-tag-border: #334155;
-
-	--agy-badge-email-bg: #1e293b;
-	--agy-badge-email-text: #93c5fd;
-	--agy-badge-email-border: #3b82f6;
-
-	--agy-badge-proxy-bg: #064e3b;
-	--agy-badge-proxy-text: #6ee7b7;
-	--agy-badge-proxy-border: #059669;
-
-	--agy-badge-ready-bg: rgba(16, 185, 129, 0.15);
-	--agy-badge-ready-text: #34d399;
-	--agy-badge-ready-border: rgba(16, 185, 129, 0.35);
-
-	--agy-badge-warn-bg: rgba(184, 121, 26, 0.18);
-	--agy-badge-warn-text: #e8b566; --agy-badge-warn-border: rgba(184, 121, 26, 0.4);
-
-	--agy-badge-unready-bg: rgba(59, 130, 246, 0.15);
-	--agy-badge-unready-text: #93c5fd;
-	--agy-badge-unready-border: rgba(59, 130, 246, 0.35);
-
-	/* Quota status pills */
-	--agy-quota-high-bg: #064e3b;
-	--agy-quota-high-text: #6ee7b7;
-	--agy-quota-high-border: #059669;
-	--agy-quota-med-bg: #451a03;
-	--agy-quota-med-text: #fde68a;
-	--agy-quota-med-border: #d97706;
-	--agy-quota-low-bg: #450a0a;
-	--agy-quota-low-text: #fca5a5;
-	--agy-quota-low-border: #dc2626;
-	--agy-quota-none-bg: #1e293b;
-	--agy-quota-none-text: #94a3b8;
-	--agy-quota-none-border: #475569;
-
-	/* Danger button */
-	--agy-danger-bg: #450a0a;
-	--agy-danger-text: #fca5a5;
-	--agy-danger-border: #ef4444;
-	--agy-danger-hover-bg: #5f1313;
-
-	/* Warning banner */
-	--agy-warn-bg: #451a03;
-	--agy-warn-text: #fde68a;
-	--agy-warn-border: #d97706;
-	--agy-warn-btn-bg: #78350f;
-	--agy-warn-btn-text: #fde68a;
-	--agy-warn-btn-border: #d97706;
-
-	/* Toast notices */
-	--agy-toast-success-bg: #064e3b;
-	--agy-toast-success-text: #6ee7b7;
-	--agy-toast-success-border: #059669;
-	--agy-toast-info-bg: #1e3a8a;
-	--agy-toast-info-text: #93c5fd;
-	--agy-toast-info-border: #3b82f6;
-	--agy-toast-warn-bg: #451a03;
-	--agy-toast-warn-text: #fde68a;
-	--agy-toast-warn-border: #d97706;
-	--agy-toast-error-bg: #450a0a;
-	--agy-toast-error-text: #fca5a5;
-	--agy-toast-error-border: #dc2626;
-
-	/* Auth Modal / Box */
-	--agy-auth-box-bg: #0f223a;
-	--agy-auth-box-border: #3b82f6;
-
-	/* Segment control */
-	--agy-seg-group-bg: #090d16;
-	--agy-seg-group-border: #334155;
-	--agy-seg-btn-text: #94a3b8;
-	--agy-seg-btn-active-bg: var(--dsw-alias-state-business-primary, #2563eb);
-	--agy-seg-btn-active-text: #ffffff;
-	--agy-seg-danger-bg: #7f1d1d;
-	--agy-seg-danger-text: #fca5a5;
-	--agy-seg-danger-border: #ef4444;
-}
-
+/* ---- atoms -------------------------------------------------------------- */
 .agy-spinner {
 	display: inline-block;
-	width: 12px;
-	height: 12px;
-	border: 2px solid currentColor;
+	width: 11px;
+	height: 11px;
+	border: 1.5px solid currentColor;
 	border-top-color: transparent;
 	border-radius: 50%;
 	animation: agy-spin 0.75s linear infinite;
-	vertical-align: -2px;
-	margin-right: 5px;
+	vertical-align: -1px;
+	flex-shrink: 0;
 }
-.agy-pulse-dot {
+.agy-dot {
 	display: inline-block;
-	width: 8px;
-	height: 8px;
+	width: 7px;
+	height: 7px;
 	border-radius: 50%;
+	background: var(--agy-idle);
+	flex-shrink: 0;
 }
-.agy-card-hover {
-	transition: border-color 0.15s ease, opacity 0.15s ease;
+.agy-dot[data-tone="ok"] { background: var(--agy-ok); }
+.agy-dot[data-tone="warn"] { background: var(--agy-warn); }
+.agy-dot[data-tone="danger"] { background: var(--agy-danger); }
+
+.agy-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--agy-fill);
+	color: var(--agy-text-2);
+	font-size: 10.5px;
+	font-weight: 600;
+	line-height: 1.6;
+	white-space: nowrap;
+	letter-spacing: 0.01em;
 }
-.agy-card-hover:hover {
-	border-color: var(--agy-border-card-primary, #3b82f6) !important;
+.agy-tag[data-tone="accent"] { color: var(--agy-accent); }
+.agy-tag[data-tone="warn"] { color: var(--agy-warn); }
+.agy-tag[data-tone="danger"] { color: var(--agy-danger); }
+
+.agy-cmd {
+	font-family: var(--agy-mono);
+	font-size: 11px;
+	line-height: 1.6;
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--agy-fill);
+	color: var(--agy-text-2);
+	white-space: nowrap;
 }
 
+/* ---- buttons ------------------------------------------------------------ */
 .agy-btn {
-	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
-	user-select: none;
-}
-.agy-btn:hover:not(:disabled) {
-	opacity: 0.9;
-}
-.agy-btn:active:not(:disabled) {
-	opacity: 0.78;
-}
-
-/* Standalone enable/disable toggle (rows without a segment group). Class-based
-   so both states carry a real border, a hover affordance and a visible
-   clickable area — the old inline segBtn left the OFF state invisible. */
-.agy-toggle {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	min-width: 58px;
-	padding: 4px 12px;
-	border-radius: 999px;
-	border: 1px solid var(--dsw-alias-border-l3, #94a3b8);
-	background: var(--dsw-alias-bg-layer-1, #f8fafc);
-	color: var(--dsw-alias-label-primary, #0f172a);
-	font-size: 11.5px;
-	font-weight: 600;
-	line-height: 1.5;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	border: 1px solid transparent;
+	border-radius: var(--agy-radius);
+	background: transparent;
+	color: var(--agy-text);
+	font: inherit;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1;
+	white-space: nowrap;
 	cursor: pointer;
-	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, filter 0.15s ease;
+	user-select: none;
+	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
 }
-.agy-toggle:hover:not(:disabled) {
-	border-color: var(--dsw-alias-border-l4, #64748b);
-	background: var(--dsw-alias-interactive-bg-hover-solid, #e2e8f0);
+.agy-btn:hover:not(:disabled) { background: var(--agy-fill); }
+.agy-btn:active:not(:disabled) { background: var(--agy-fill-strong); }
+.agy-btn:disabled { opacity: 0.45; cursor: default; }
+.agy-btn:focus-visible {
+	outline: 2px solid var(--agy-accent);
+	outline-offset: 1px;
 }
-.agy-toggle:disabled {
-	opacity: 0.55;
-	cursor: default;
+
+.agy-btn[data-variant="default"] {
+	background: var(--agy-surface);
+	border-color: var(--agy-line);
 }
-.agy-toggle[data-on="true"] {
-	border-color: var(--dsw-alias-state-business-primary, #2563eb);
-	background: var(--dsw-alias-state-business-primary, #2563eb);
-	color: #ffffff;
+.agy-btn[data-variant="primary"] {
+	background: var(--agy-accent);
+	border-color: transparent;
+	color: var(--agy-on-accent);
+	font-weight: 600;
 }
-.agy-toggle[data-on="true"]:hover:not(:disabled) {
-	filter: brightness(1.08);
+.agy-btn[data-variant="primary"]:hover:not(:disabled) { opacity: 0.9; background: var(--agy-accent); }
+.agy-btn[data-variant="ghost"] { color: var(--agy-text-2); padding: 0 8px; }
+.agy-btn[data-variant="ghost"]:hover:not(:disabled) { color: var(--agy-text); }
+.agy-btn[data-variant="danger"] { color: var(--agy-danger); }
+.agy-btn[data-variant="danger"]:hover:not(:disabled) { background: color-mix(in srgb, var(--agy-danger) 10%, transparent); }
+.agy-btn[data-variant="icon"] {
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	color: var(--agy-text-3);
 }
-.agy-progress-fill {
-	transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+.agy-btn[data-variant="icon"]:hover:not(:disabled) { color: var(--agy-text); }
+
+.agy-btn[data-size="sm"] { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.agy-btn[data-size="sm"][data-variant="icon"] { width: 22px; height: 22px; padding: 0; }
+.agy-btn[data-size="lg"] { height: 32px; padding: 0 14px; }
+
+/* ---- segmented control --------------------------------------------------- */
+.agy-seg {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border-radius: 7px;
+	background: var(--agy-fill);
+	max-width: 100%;
+	flex-wrap: wrap;
 }
-@keyframes agy-shimmer {
-	0% { transform: translateX(-100%); }
-	100% { transform: translateX(100%); }
+.agy-seg > .agy-btn {
+	height: 22px;
+	padding: 0 8px;
+	border: none;
+	border-radius: 5px;
+	background: transparent;
+	color: var(--agy-text-3);
+	font-size: 11.5px;
+	font-weight: 500;
 }
-.agy-shimmer-track {
+.agy-seg > .agy-btn:hover:not(:disabled) { background: transparent; color: var(--agy-text); }
+.agy-seg > .agy-btn[aria-pressed="true"] {
+	background: var(--agy-elev);
+	color: var(--agy-text);
+	font-weight: 600;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.agy-seg > .agy-btn:disabled { opacity: 0.4; }
+
+/* ---- switch -------------------------------------------------------------- */
+.agy-switch {
 	position: relative;
-	overflow: hidden;
-	/* No contain: paint / transform: translateZ(0) / isolation: isolate here:
-	   forcing GPU layer promotion on quota tracks inside a scrolling settings
-	   menu/modal triggers Chromium/Electron backing-layer drop flicker. */
+	width: 34px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: 999px;
+	background: var(--agy-fill-strong);
+	box-shadow: inset 0 0 0 1px var(--agy-line);
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: background 0.16s ease;
 }
-.agy-shimmer-track::after {
+.agy-switch::after {
 	content: '';
 	position: absolute;
-	top: 0; left: 0; right: 0; bottom: 0;
-	background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.22) 50%, transparent 100%);
-	transform: translateX(-100%);
-	/* No will-change: transform: it pins a compositing layer for a decorative
-	   loop even while it is idle, and inside the overlay that layer is another
-	   thing the compositor can drop mid-scroll. */
-	animation: agy-shimmer 1.8s infinite ease-in-out;
-	pointer-events: none;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #ffffff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+	transition: transform 0.16s ease;
 }
-.agy-console {
-	max-width: 100%;
-	box-sizing: border-box;
-	overflow-x: hidden;
-}
-/* Settings row: label absorbs squeeze with ellipsis; right controls wrap before overflowing. */
-.agy-row { min-width: 0; }
-.agy-row > :first-child { min-width: 0; overflow: hidden; }
-.agy-row > :last-child { max-width: 100%; }
+.agy-switch[aria-checked="true"] { background: var(--agy-accent); box-shadow: none; }
+.agy-switch[aria-checked="true"]::after { transform: translateX(14px); }
+.agy-switch:disabled { opacity: 0.45; cursor: default; }
+.agy-switch:focus-visible { outline: 2px solid var(--agy-accent); outline-offset: 2px; }
 
-.agy-submodel-row {
+/* ---- checkbox ------------------------------------------------------------ */
+.agy-check {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: 1px solid var(--agy-line-strong);
+	border-radius: 4px;
+	background: transparent;
+	color: transparent;
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: background 0.12s ease, border-color 0.12s ease;
+}
+.agy-check:hover:not(:disabled) { border-color: var(--agy-text-3); }
+.agy-check[aria-checked="true"] {
+	background: var(--agy-accent);
+	border-color: var(--agy-accent);
+	color: var(--agy-on-accent);
+}
+.agy-check:disabled { opacity: 0.45; cursor: default; }
+.agy-check:focus-visible { outline: 2px solid var(--agy-accent); outline-offset: 2px; }
+
+/* ---- fields -------------------------------------------------------------- */
+.agy-mono { font-family: var(--agy-mono); font-size: 11.5px; }
+.agy-field {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 28px;
+	padding: 0 9px;
+	border: 1px solid var(--agy-line);
+	border-radius: var(--agy-radius);
+	background: var(--agy-surface);
+	color: var(--agy-text);
+	font: inherit;
+	font-size: 12.5px;
+	outline: none;
+	transition: border-color 0.12s ease;
+}
+.agy-field:hover { border-color: var(--agy-line-strong); }
+.agy-field:focus { border-color: var(--agy-accent); }
+.agy-field::placeholder { color: var(--agy-text-4); }
+textarea.agy-field { height: auto; padding: 7px 9px; line-height: 1.5; resize: vertical; }
+
+.agy-select {
+	appearance: none;
+	-webkit-appearance: none;
+	height: 28px;
+	padding: 0 22px 0 9px;
+	border: 1px solid var(--agy-line);
+	border-radius: var(--agy-radius);
+	background-color: var(--agy-surface);
+	color: var(--agy-text);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	min-width: 112px;
+	max-width: 220px;
+	text-overflow: ellipsis;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--agy-text-3) 50%),
+		linear-gradient(135deg, var(--agy-text-3) 50%, transparent 50%);
+	background-position: calc(100% - 13px) calc(50% + 1px), calc(100% - 9px) calc(50% + 1px);
+	background-size: 4px 4px, 4px 4px;
+	background-repeat: no-repeat;
+	color-scheme: light;
+}
+body[data-ds-dark-theme] .agy-select { color-scheme: dark; }
+.agy-select:focus-visible { outline: 2px solid var(--agy-accent); outline-offset: 1px; }
+.agy-select:disabled { opacity: 0.45; cursor: default; }
+
+/* ---- rows ---------------------------------------------------------------- */
+.agy-rows { display: flex; flex-direction: column; }
+.agy-row {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 4px 8px;
-	font-size: 11px;
-	border-radius: 5px;
-	background: var(--agy-bg-subbox);
-	border: 1px solid var(--agy-border-box);
-	margin: 2px 0;
-	color: var(--agy-text-primary);
+	gap: 12px 24px;
+	min-height: 44px;
+	padding: 10px 0;
+	min-width: 0;
+}
+.agy-rows > .agy-row + .agy-row { border-top: 1px solid var(--agy-line); }
+.agy-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.agy-row-label { color: var(--agy-text); font-size: 13px; font-weight: 500; }
+.agy-row-desc {
+	color: var(--agy-text-3);
+	font-size: 11.5px;
+	line-height: 1.45;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.agy-row-control {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 6px;
+	flex: 0 0 auto;
+	max-width: 100%;
+	min-width: 0;
 }
 
-/* Native dropdowns: the closed control carries inline colours, but the popup
-   list follows color-scheme, so mirror the shell theme here too. */
-select.agy-select { color-scheme: light; }
-body[data-ds-dark-theme] select.agy-select { color-scheme: dark; }
+/* ---- notes --------------------------------------------------------------- */
+.agy-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+	padding: 7px 9px;
+	border: 1px solid transparent;
+	border-radius: var(--agy-radius);
+	background: var(--agy-fill);
+	color: var(--agy-text-2);
+	font-size: 11.5px;
+	line-height: 1.5;
+}
+.agy-note[data-tone="warn"] {
+	background: color-mix(in srgb, var(--agy-warn) 10%, transparent);
+	border-color: color-mix(in srgb, var(--agy-warn) 28%, transparent);
+	color: var(--agy-text);
+}
+.agy-note[data-tone="danger"] {
+	background: color-mix(in srgb, var(--agy-danger) 9%, transparent);
+	border-color: color-mix(in srgb, var(--agy-danger) 26%, transparent);
+	color: var(--agy-text);
+}
+.agy-note[data-tone="accent"] {
+	background: color-mix(in srgb, var(--agy-accent) 9%, transparent);
+	border-color: color-mix(in srgb, var(--agy-accent) 26%, transparent);
+	color: var(--agy-text);
+}
+.agy-note[data-tone="ok"] {
+	background: color-mix(in srgb, var(--agy-ok) 10%, transparent);
+	border-color: color-mix(in srgb, var(--agy-ok) 26%, transparent);
+	color: var(--agy-text);
+}
+.agy-note-icon { flex-shrink: 0; margin-top: 1px; }
+.agy-note[data-tone="warn"] .agy-note-icon { color: var(--agy-warn); }
+.agy-note[data-tone="danger"] .agy-note-icon { color: var(--agy-danger); }
+.agy-note[data-tone="accent"] .agy-note-icon { color: var(--agy-accent); }
+.agy-note[data-tone="ok"] .agy-note-icon { color: var(--agy-ok); }
+.agy-note-body { min-width: 0; flex: 1 1 auto; }
+.agy-note a { color: inherit; font-weight: 600; text-decoration: underline; }
 
+/* ---- account ------------------------------------------------------------- */
+.agy-acct { padding: 16px 0 6px; }
+.agy-acct + .agy-acct { border-top: 1px solid var(--agy-line); }
+.agy-acct-head { display: flex; align-items: flex-start; gap: 9px; min-width: 0; flex-wrap: wrap; }
+.agy-acct-head > .agy-dot { margin-top: 7px; }
+.agy-acct-ident { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.agy-acct-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.agy-acct-name {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--agy-text);
+	padding: 0 2px;
+	margin: 0 -2px;
+	border-radius: 3px;
+	cursor: text;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+}
+.agy-acct-name:hover { background: var(--agy-fill); }
+.agy-acct-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	min-width: 0;
+	color: var(--agy-text-3);
+	font-size: 11.5px;
+}
+.agy-acct-actions { display: flex; align-items: center; gap: 1px; flex-shrink: 0; margin-left: auto; }
+.agy-acct-body { padding-left: 16px; }
 
-/* ------------------------------------------------------------------
-   Phone web. Below 680px every inline flex row is allowed to wrap and the
-   console page reflows off its own measured width: the layout is written
-   with style attributes, and only an !important rule can beat those, so the
-   overrides here are deliberately blunt.
-   ------------------------------------------------------------------ */
+/* ---- quota --------------------------------------------------------------- */
+.agy-fam { padding: 8px 0 6px; }
+.agy-fam + .agy-fam { border-top: 1px solid var(--agy-line-soft); }
+.agy-fam-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; min-height: 20px; }
+.agy-fam-name { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--agy-text); }
+.agy-fam-note {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+	font-size: 11px;
+	color: var(--agy-text-3);
+	white-space: nowrap;
+}
+.agy-fam-note[data-tone="warn"] { color: var(--agy-warn); }
+.agy-fam-note[data-tone="ok"] { color: var(--agy-ok); }
+
+.agy-bar {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr) 40px auto;
+	align-items: center;
+	gap: 10px;
+	height: 24px;
+	font-size: 11.5px;
+}
+.agy-bar-label {
+	color: var(--agy-text-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.agy-bar-track {
+	position: relative;
+	height: 4px;
+	border-radius: 999px;
+	background: var(--agy-fill);
+	overflow: hidden;
+}
+.agy-bar-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--agy-ok);
+	transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.agy-bar-fill[data-tone="warn"] { background: var(--agy-warn); }
+.agy-bar-fill[data-tone="low"] { background: var(--agy-danger); }
+.agy-bar-fill[data-tone="none"] { background: var(--agy-idle); }
+.agy-bar-marker {
+	position: absolute;
+	top: -3px;
+	bottom: -3px;
+	width: 1px;
+	background: var(--agy-text-3);
+	opacity: 0.55;
+}
+.agy-bar-pct {
+	text-align: right;
+	color: var(--agy-text-2);
+	font-variant-numeric: tabular-nums;
+	font-weight: 500;
+}
+.agy-bar-pct[data-tone="warn"] { color: var(--agy-warn); font-weight: 600; }
+.agy-bar-pct[data-tone="low"] { color: var(--agy-danger); font-weight: 600; }
+.agy-bar-pct[data-tone="none"] { color: var(--agy-text-4); }
+.agy-bar-reset {
+	color: var(--agy-text-3);
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 160px;
+	font-variant-numeric: tabular-nums;
+}
+.agy-bar[data-busy="true"] .agy-bar-track { animation: agy-pulse 1.6s ease-in-out infinite; }
+@keyframes agy-pulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.55; }
+}
+
+/* Per-model breakdown: a quiet table, no boxes. */
+.agy-fam-foot {
+	margin-top: 3px;
+	font-size: 10.5px;
+	color: var(--agy-warn);
+	overflow-wrap: anywhere;
+}
+
+.agy-models { padding: 2px 0 8px; }
+.agy-model-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto auto;
+	align-items: center;
+	gap: 10px;
+	height: 26px;
+	font-size: 11.5px;
+	color: var(--agy-text-2);
+}
+.agy-model-row + .agy-model-row { border-top: 1px solid var(--agy-line-soft); }
+.agy-model-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agy-model-row-eff { color: var(--agy-text-4); font-size: 10.5px; white-space: nowrap; }
+.agy-model-row-pct { font-variant-numeric: tabular-nums; text-align: right; min-width: 34px; }
+
+/* ---- disclosure ---------------------------------------------------------- */
+.agy-toggle-row { display: flex; align-items: center; gap: 2px; margin: 4px 0 2px; }
+.agy-toggle-row > .agy-btn { color: var(--agy-text-3); }
+.agy-chev { display: inline-flex; transition: transform 0.15s ease; }
+.agy-chev[data-open="true"] { transform: rotate(90deg); }
+
+/* ---- model visibility list ---------------------------------------------- */
+.agy-model-list { display: flex; flex-direction: column; }
+.agy-model {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 38px;
+	padding: 6px 0;
+	border-top: 1px solid var(--agy-line-soft);
+	cursor: pointer;
+}
+.agy-model-list > .agy-model:first-child { border-top: none; }
+.agy-model:hover .agy-model-name { color: var(--agy-text); }
+.agy-model-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.agy-model-name {
+	font-size: 12.5px;
+	color: var(--agy-text-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	transition: color 0.12s ease;
+}
+.agy-model[data-on="true"] .agy-model-name { color: var(--agy-text); }
+.agy-model[data-denied="true"] .agy-model-name { color: var(--agy-text-4); text-decoration: line-through; }
+
+/* ---- inline editors ------------------------------------------------------ */
+.agy-inline-edit {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 0 10px 16px;
+}
+.agy-inline-edit > .agy-field { flex: 1 1 auto; }
+
+/* ---- command list -------------------------------------------------------- */
+.agy-cmdgroup { padding: 8px 0 10px; }
+.agy-cmdgroup + .agy-cmdgroup { border-top: 1px solid var(--agy-line-soft); }
+.agy-cmdgroup-label { font-size: 11.5px; color: var(--agy-text-3); margin-bottom: 5px; }
+.agy-cmdgroup-list { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* ---- empty state --------------------------------------------------------- */
+.agy-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	gap: 10px;
+	padding: 56px 16px;
+	color: var(--agy-text-3);
+	font-size: 12.5px;
+}
+.agy-empty-title { font-size: 13px; font-weight: 500; color: var(--agy-text-2); }
+
+/* ---- phone ---------------------------------------------------------------
+   The sidebar page reflows off its own measured width ('.agy2-root'), but the
+   plugins-page card has no such flag, so the narrow rules that must reach it
+   live here and key off the viewport. */
 @media (max-width: 680px) {
-
-	/* Settings rows: label on its own line, controls underneath.
-	   The settings block also renders OUTSIDE .agy-console (the native DSH
-	   settings surface), so a console-scoped selector silently never applied
-	   there: its rows kept the desktop two-column layout and overflowed.
-	   Target the shared row class instead. */
-	.agy-row {
-		flex-wrap: wrap !important;
-		flex-direction: column !important;
-		align-items: stretch !important;
-		gap: 8px !important;
-	}
-	.agy-row > * { min-width: 0 !important; }
-	/* Segmented controls fill the row; every segment shares the width. */
-	.agy-console [style*="agy-seg-group-border"] {
-		display: flex !important;
-		width: 100% !important;
-		box-sizing: border-box !important;
-	}
-	.agy-console [style*="agy-seg-group-border"] > button {
-		flex: 1 1 0 !important;
-		min-width: 0 !important;
-		padding-left: 6px !important;
-		padding-right: 6px !important;
-	}
-	/* Inputs shrink; buttons keep a comfortable tap area. */
-	.agy-console input { min-width: 0 !important; flex: 1 1 140px !important; }
-	/* Settings dropdowns share their row and stretch on a phone. */
-	.agy-console .agy-select { flex: 1 1 0 !important; min-width: 0 !important; max-width: none !important; height: 34px !important; }
-	.agy-console .agy-btn { min-height: 34px; }
-	/* The family label no longer reserves 140px of a 360px screen. */
-	.agy-console [style*="min-width: 140px"] { min-width: 0 !important; }
-	/* Per-model rows may wrap their value under the name. */
-	.agy-console .agy-submodel-row { flex-wrap: wrap; gap: 4px 8px; }
-
-	/* Quota line: window name, percentage badge, and reset info share the first row,
-	   the bar takes the second one — on narrow screens this keeps all info legible
-	   and avoids horizontal collision. */
-	.agy-quota-line {
-		display: grid !important;
-		grid-template-columns: auto 1fr auto auto !important;
+	.agy-row { flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; }
+	.agy-row-control { justify-content: flex-start; }
+	.agy-row-control > .agy-seg { width: 100%; }
+	.agy-row-control > .agy-seg > .agy-btn { flex: 1 1 0; min-width: 0; }
+	.agy-row-control > .agy-field { flex: 1 1 100%; }
+	.agy-select { max-width: none; flex: 1 1 auto; height: 32px; }
+	.agy-acct-body { padding-left: 0; }
+	.agy-bar {
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
 		grid-template-areas:
 			"label . pct reset"
-			"bar bar bar bar" !important;
-		align-items: center !important;
-		gap: 4px 6px !important;
+			"track track track track";
+		height: auto;
+		row-gap: 3px;
+		padding: 2px 0;
 	}
-	.agy-quota-line > span:first-child {
-		grid-area: label;
-		width: auto !important;
-		white-space: nowrap !important;
-	}
-	.agy-quota-line > div:nth-child(2) {
-		grid-area: bar;
-		margin: 0 !important;
-		width: 100% !important;
-	}
-	.agy-quota-line > span:nth-child(3) {
-		grid-area: pct;
-	}
-	.agy-quota-line > div:nth-child(4) {
-		grid-area: reset;
-		width: auto !important;
-		min-width: 0 !important;
-		margin-left: 0 !important;
-	}
-
-	/* Header actions: the primary action keeps a full row, the two
-	   secondary ones share the next. */
-	.agy-header-actions {
-		display: grid !important;
-		grid-template-columns: 1fr 1fr;
-		gap: 6px;
-		width: 100%;
-	}
-	.agy-header-actions > button:first-child { grid-column: 1 / -1; }
-	.agy-header-actions > button { width: 100%; justify-content: center; }
-
-	/* Account actions: equal-width buttons instead of one ragged line. */
-	.agy-card-head {
-		display: contents !important;
-	}
-	.agy-card-title-cluster {
-		order: 1 !important;
-		margin-bottom: 2px !important;
-	}
-	.agy-card-meta {
-		order: 2 !important;
-		margin-bottom: 5px !important;
-		gap: 4px !important;
-	}
-	.agy-card-actions {
-		order: 3 !important;
-		display: grid !important;
-		grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)) !important;
-		gap: 4px !important;
-		width: 100% !important;
-		align-items: stretch !important;
-	}
-	.agy-card-actions > button {
-		width: 100% !important;
-		justify-content: center !important;
-		min-height: 28px !important;
-	}
-	/* Micro move buttons stay compact on phone */
-	.agy-card-title-cluster .agy-btn { min-height: 18px !important; height: 18px !important; }
-
-	/* Four tab labels don't fit a phone width. The generic segmented-control
-	   rule above also matches the strip (it reuses --agy-seg-group-bg) and
-	   shrinks each tab, spilling nowrap text over its neighbour. Keep tabs at
-	   natural width and let the strip scroll instead of crushing them. */
-	.agy-console-tabs { flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; }
-	.agy-console-tabs::-webkit-scrollbar { display: none; }
-	.agy-console .agy-console-tabs > button { flex: 0 0 auto !important; min-width: auto !important; }
-}
-
-@media (max-width: 420px) {
-	.agy-console { font-size: 12.5px; }
-	.agy-console [style*="justify-content: space-between"] { gap: 6px !important; }
-	.agy-card-actions {
-		grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)) !important;
-		gap: 3px !important;
-	}
-	.agy-card-actions > button {
-		padding: 2px 4px !important;
-		font-size: 10.5px !important;
-		min-height: 26px !important;
-	}
-	.agy-card-meta {
-		gap: 3px !important;
-	}
-	.agy-quota-line {
-		gap: 3px 6px !important;
-	}
+	.agy-bar-label { grid-area: label; }
+	.agy-bar-track { grid-area: track; }
+	.agy-bar-pct { grid-area: pct; }
+	.agy-bar-reset { grid-area: reset; max-width: 44vw; }
+	.agy-acct-actions .agy-btn { width: 30px; height: 30px; }
+	.agy-model-row { grid-template-columns: minmax(0, 1fr) auto; }
+	.agy-model-row-eff, .agy-model-row .agy-bar-reset { display: none; }
 }
 `;

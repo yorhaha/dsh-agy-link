@@ -40,14 +40,13 @@ function useElementWidth(ref: { current: HTMLElement | null }): number {
 }
 
 /**
- * The sidebar panel glyph. The slot owner passes `{ size, active }`; the mark
- * brightens when this panel is the selected one, matching the shell's rail.
+ * The sidebar panel glyph. The slot owner passes `{ size, active }`; only the
+ * size is ours — the shell's rail already paints the selected state, so there
+ * is no class or attribute here for a sheet to hang off.
  */
-export function AgyPanelIcon(props?: { size?: number; active?: boolean }): unknown {
+export function AgyPanelIcon(props?: { size?: number }): unknown {
 	const size = props?.size ?? 20;
 	return h('span', {
-		className: 'agy-panel-glyph',
-		'data-active': props?.active === true ? 'true' : 'false',
 		style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size },
 	}, agyIcon(size));
 }

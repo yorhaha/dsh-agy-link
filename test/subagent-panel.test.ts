@@ -45,3 +45,11 @@ test('renderSubagentList falls back to the empty state', () => {
 	const html = renderToStaticMarkup(renderSubagentList(t, [], 10_000))
 	assert.ok(html.includes('subagent.empty'))
 })
+
+test('the popover row is styled by the sheet, not by an inline object', () => {
+	const html = renderToStaticMarkup(renderSubagentList(t, [item({ conversationId: 'a' })], 2_000))
+	assert.ok(html.includes('agy-popover-row'), 'the shared row primitive carries the layout')
+	assert.ok(html.includes('agy-dot'), 'the state dot is the console primitive, not a bespoke circle')
+	assert.ok(html.includes('agy-sub-when'), 'the elapsed label has a rule of its own')
+	assert.equal(/style="/.test(html), false, 'density belongs to popover-css.ts')
+})

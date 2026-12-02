@@ -1,38 +1,30 @@
-// Shared settings-row shell: the label/description block on the left and a
-// control cluster on the right. Callers pass prebuilt nodes so the exact DOM
-// (and every i18n key) stays with the section that owns the copy.
+// One settings row: a label/description block and a control cluster.
+//
+// Callers pass prebuilt nodes, so the copy and the control stay with the
+// section that owns them. Consecutive rows in an `.agy-rows` container draw
+// their own hairline, which is why a section needs no per-row borders.
 
 import { h } from '../react.ts';
-import { S } from '../styles.ts';
 
 export interface RowProps {
 	left: unknown;
 	right: unknown;
-	style?: Record<string, unknown>;
 }
 
-/** Shared label + single-line ellipsized description block for settings rows. */
+/** Label + one-line description (full text in the tooltip) for a settings row. */
 export function rowCaption(title: string, desc?: string): unknown {
-	return h('div', { style: { display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 180px' } },
-		h('span', { style: { color: 'var(--agy-text-primary)', fontWeight: 600, fontSize: '12.5px' } }, title),
-		desc !== undefined ? h('span', { style: S.mutedLine, title: desc }, desc) : null,
+	return h('div', { className: 'agy-row-main' },
+		h('span', { className: 'agy-row-label' }, title),
+		desc !== undefined
+			? h('span', { className: 'agy-row-desc', title: desc }, desc)
+			: null,
 	);
 }
 
-export function Row({ left, right, style }: RowProps): unknown {
-	return h('div', {
-		// The class is load-bearing: the phone rules in global-css target
-		// `.agy-row`, NOT `.agy-console …`. Settings also render in the native
-		// DSH surface, so console-scoped selectors never reach them.
-		className: 'agy-row',
-		style: {
-			display: 'flex',
-			alignItems: 'center',
-			justifyContent: 'space-between',
-			flexWrap: 'wrap',
-			gap: '8px 12px',
-			minWidth: 0,
-			...(style ?? {}),
-		},
-	}, left, right);
+export function Row({ left, right }: RowProps): unknown {
+	return h('div', { className: 'agy-row' },
+		left,
+		h('div', { className: 'agy-row-control' },
+			...(Array.isArray(right) ? right : [right])),
+	);
 }

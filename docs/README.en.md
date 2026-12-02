@@ -30,10 +30,10 @@ Bring **Google Antigravity models into DeepSeek Harness (DSH)** through the offi
 <p align="center">
   <img src="./assets/model-picker.png" alt="Model picker" width="240" />
   &nbsp;&nbsp;
-  <img src="./assets/models-orchestrator.png" alt="Models & Orchestrator" width="520" />
+  <img src="./assets/models-orchestrator.png" alt="Model visibility and thinking effort" width="520" />
 </p>
 <p align="center">
-  <img src="./assets/settings.png" alt="Features & UI" width="380" />
+  <img src="./assets/settings.png" alt="Runtime and slash commands" width="380" />
   &nbsp;&nbsp;
   <img src="./assets/token-usage.png" alt="Token usage" width="330" />
 </p>
@@ -44,7 +44,7 @@ Bring **Google Antigravity models into DeepSeek Harness (DSH)** through the offi
 
 | | |
 | --- | --- |
-| 🤖 **Models & 4-tab console** | Syncs the `agy` lineup (incl. `Gemini 4 Carbon`, `Orchestrator`), allow-list (`selectedModels`), `--effort` refusal learning, Planner/Executor overrides. |
+| 🤖 **Models & 3-tab console** | Syncs the `agy` lineup (incl. `Gemini 4 Carbon`, `Orchestrator`), allow-list (`selectedModels`), `--effort` refusal learning, Planner/Executor overrides; one quiet settings column (theme tokens, hairline rows, control-as-state). |
 | 🔁 **Per-family cooldowns** | Independent cooldowns across `Gemini`/`Argon`/`Claude`/`GPT-OSS` on the one system `agy` account; a rate-limited family never blocks the others, and a 429 waits out a finite reset instead of ending the turn. |
 | 📊 **CLI-first quota** | Prefers `agy -p /usage` (`quotaViaCli`) with summary fallback; 5h / 7d / Argon weekly buckets; defers background refresh during active turns. |
 | 🛡️ **Permissions, sandbox & ACP** | `skip` / `auto` / `accept-edits` / `plan` (`/aplan` read-only) + `--sandbox`; default persistent `agy acp` pool with pre-stream `cli` fallback; MCP step-scoped routing. |

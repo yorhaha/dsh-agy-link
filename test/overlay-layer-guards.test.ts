@@ -24,6 +24,8 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const cssSrc = readFileSync(join(root, 'src/client/global-css.ts'), 'utf8').replace(/\r\n/g, '\n')
+const appCssSrc = readFileSync(join(root, 'src/client/console-app-css.ts'), 'utf8').replace(/\r\n/g, '\n')
+const popoverCssSrc = readFileSync(join(root, 'src/client/popover-css.ts'), 'utf8').replace(/\r\n/g, '\n')
 
 /** Extract the body of a CSS rule by its selector from the GLOBAL_CSS literal. */
 function cssRule(selector: string): string {
@@ -49,21 +51,33 @@ test('GUARDRAIL: no full-viewport backdrop-filter anywhere in the plugin CSS', (
 	}
 })
 
-test('REGRESSION: the decorative shimmer does not pin a layer', () => {
-	const rule = cssRule('.agy-shimmer-track::after')
-	assert.equal(/will-change\s*:/.test(rule), false, 'will-change pins a compositing layer for an infinite decorative loop')
+test('REMOVAL GUARD: the decorative shimmer stays gone', () => {
+	// The quota track used to animate a shimmer gradient on every refresh. It is
+	// pure decoration over a frequently re-rendered list, and it was the reason
+	// this file existed at all — so it must not come back without a review.
+	for (const src of [cssSrc, popoverCssSrc, appCssSrc]) {
+		assert.equal(/agy-shimmer/.test(src), false, 'the shimmer overlay was removed with the card redesign')
+		assert.equal(/@keyframes\s+agy-shimmer/.test(src), false)
+	}
+	// An in-flight refresh is now a plain opacity pulse on the track.
+	assert.match(cssSrc, /\.agy-bar\[data-busy="true"\] \.agy-bar-track/, 'busy quota rows announce themselves with data-busy')
 })
 
 test('REGRESSION: scrolling menu/console has no GPU layer promotion traps on quota tracks or hover buttons', async () => {
-	const shimmerTrack = cssRule('.agy-shimmer-track')
-	assert.equal(/[^-]contain\s*:/.test(shimmerTrack), false, '.agy-shimmer-track must not use contain: paint inside scrolling menus')
-	assert.equal(/transform\s*:/.test(shimmerTrack), false, '.agy-shimmer-track must not force translateZ(0)')
+	// appliable to the whole console sheet: no element may pin a compositing
+	// layer, and no hover may repaint through filter/transform.
+	for (const src of [cssSrc, popoverCssSrc, appCssSrc]) {
+		assert.equal(/will-change\s*:/.test(src), false, 'nothing in the console may pin a layer with will-change')
+		assert.equal(/translateZ\(/.test(src), false, 'nothing in the console may force a 3D layer')
+		assert.equal(/(?:^|;)\s*contain\s*:\s*(?:paint|content|strict)/.test(src), false, 'containment inside a scrolling list drops backing layers')
+	}
 	const btnHover = cssRule('.agy-btn:hover:not(:disabled)')
 	assert.equal(/transform\s*:/.test(btnHover), false, '.agy-btn:hover must not promote layers mid-scroll')
 	assert.equal(/filter\s*:/.test(btnHover), false, '.agy-btn:hover must not apply filter mid-scroll')
 
 	const quotaPanelSrc = readFileSync(join(root, 'src/client/sections/QuotaPanel.ts'), 'utf8')
-	assert.match(quotaPanelSrc, /const isShimmer = isRefreshing\b/, 'static unreported bars must not shimmer infinitely')
+	assert.equal(/agy-shimmer/.test(quotaPanelSrc), false, 'static unreported bars must never carry an infinite shimmer')
+	assert.match(quotaPanelSrc, /'data-busy': isRefreshing \? 'true' : 'false'/, 'the busy state is a data attribute, not an animation layer')
 
 	const { acquireOverlaySuspend, isOverlaySuspended } = await import('../src/client/scroll-guard.ts')
 	assert.equal(isOverlaySuspended(), false)
@@ -79,7 +93,8 @@ test('REGRESSION: scrolling menu/console has no GPU layer promotion traps on quo
 test('REGRESSION: injected stylesheet hot-reloads when the built sheet changes', () => {
 	const stylesSrc = readFileSync(join(root, 'src/client/styles.ts'), 'utf8')
 	// Hot reload must compare the freshly-built sheet against the mounted node and
-	// rewrite it on a mismatch. The constant is FULL_CSS (GLOBAL_CSS + APP_CSS).
+	// rewrite it on a mismatch. The constant is FULL_CSS (tokens + primitives +
+	// popover + page chrome).
 	assert.match(stylesSrc, /existing\.textContent\s*!==\s*(?:FULL_CSS|GLOBAL_CSS)/, 'hot-reloading the plugin must refresh the existing style node')
 })
 
@@ -88,16 +103,15 @@ test('REGRESSION: the phone tab strip scrolls instead of crushing its labels', (
 	// control rule shrink each tab (flex:1 1 0px) made the nowrap text spill
 	// over its neighbours ("账号与配额" clipped, badges colliding). The phone
 	// override must let the strip scroll horizontally with tabs at natural width.
-	const mediaIdx = cssSrc.indexOf('@media (max-width: 680px)')
-	assert.ok(mediaIdx > 0, 'the phone media block must exist')
-	const block = cssSrc.slice(mediaIdx)
-	assert.match(block, /\.agy-console-tabs\s*\{[^}]*overflow-x\s*:\s*auto/, 'the tab strip scrolls horizontally on phone')
-	assert.match(block, /\.agy-console-tabs\s*\{[^}]*flex-wrap\s*:\s*nowrap/, 'the tab strip must not wrap on phone')
-	assert.match(
-		block,
-		/\.agy-console-tabs\s*>\s*button\s*\{[^}]*flex\s*:\s*0\s+0\s+auto\s*!important/,
-		'tabs keep natural width instead of being crushed by the segmented-group flex rule',
-	)
+	// The nav strip lives in the page chrome sheet, and its own base rule already
+	// scrolls instead of wrapping, so a narrow pane can never crush a label.
+	const navRule = /(\.agy2-nav\s*\{[^}]*\})/s.exec(appCssSrc)
+	assert.ok(navRule, 'the nav rule must exist')
+	assert.match(navRule[1]!, /overflow-x\s*:\s*auto/, 'the tab strip scrolls horizontally')
+	assert.match(navRule[1]!, /scrollbar-width\s*:\s*none/, 'and hides its scrollbar')
+	const navItem = /(\.agy2-nav-item\s*\{[^}]*\})/s.exec(appCssSrc)
+	assert.ok(navItem, 'the nav item rule must exist')
+	assert.match(navItem[1]!, /flex\s*:\s*0\s+0\s+auto/, 'tabs keep their natural width')
 })
 
 test('REMOVAL GUARD: the header status badge (and its console dialog) stays removed', () => {

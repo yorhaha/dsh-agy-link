@@ -19,7 +19,10 @@ export type AgyGlyphName =
 	| 'externalLink'
 	| 'arrowDown'
 	| 'sparkle'
-	| 'sliders';
+	| 'sliders'
+	| 'chevron'
+	| 'close'
+	| 'key';
 
 /**
  * Draw one console glyph. `size` is the box in px (default 14), `color` the
@@ -86,6 +89,15 @@ export function agyGlyph(name: AgyGlyphName, size = 14, color = 'currentColor'):
 				h('path', { d: 'M4 8h10M18 8h2M4 16h3M11 16h9' }),
 				h('circle', { cx: 16, cy: 8, r: 2 }),
 				h('circle', { cx: 9, cy: 16, r: 2 }));
+		case 'chevron':
+			return h('svg', common, h('path', { d: 'M8 5l7 7-7 7' }));
+		case 'close':
+			return h('svg', common, h('path', { d: 'M6 6l12 12M18 6L6 18' }));
+		case 'key':
+			return h('svg', common,
+				h('circle', { cx: 8, cy: 15.5, r: 3.5 }),
+				h('path', { d: 'M10.6 13.1L20 3.7' }),
+				h('path', { d: 'M16.4 7.3l3 3' }));
 		default:
 			return null;
 	}

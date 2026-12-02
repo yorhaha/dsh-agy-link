@@ -1,15 +1,18 @@
-// Quota presentation: the shared reset-countdown formatter and one family's
-// 5h/weekly bars (brand mark, coloured progress, cooldown note). Module-level
-// so the settings section and the Plugins-page dashboard render IDENTICAL
-// quota visuals from one implementation.
+// Quota presentation: one family's windows (5-hour + weekly), the reset
+// countdown formatter, and the two explanatory notes a card can carry
+// ("quota unavailable", "model paused").
+//
+// Module-level so every surface that shows quota renders the SAME numbers from
+// one implementation. Visuals are class-driven (`agy-bar`, `agy-fam`), so a
+// future surface cannot drift by copying inline styles.
 
-import { effectiveFamilyCooldown, type ManagedAccount } from '../../common/pool-types.ts';
-import { isFamilyCooling, isFamilyInCooldown } from '../../common/quota-bench.ts';
+import { effectiveFamilyCooldown, modelFamilyOf, type ManagedAccount } from '../../common/pool-types.ts';
+import { isFamilyCooling } from '../../common/quota-bench.ts';
 import { computeQuotaPacing } from '../../common/quota-pacing.ts';
 import type { AgyLocaleKey } from '../locales.ts';
 import { h } from '../react.ts';
-import { brandIcon, FAMILY_BRAND, uiIcon } from '../icons.ts';
-import { S } from '../styles.ts';
+import { agyGlyph } from '../agy-glyph.ts';
+import { brandIcon, FAMILY_BRAND } from '../icons.ts';
 import { Button } from '../ui/Button.ts';
 import { Spinner } from '../ui/Spinner.ts';
 
@@ -19,8 +22,11 @@ export interface FamilyBarActions {
 	onClearCooldown?: () => void;
 }
 
+type Translate = (key: AgyLocaleKey, vars?: Record<string, string | number>) => string;
+
 /**
- * Format reset timestamp into readable date/time + relative countdown.
+ * Reset timestamp as `16:30 · 2小时 12分钟` (or `12/5 14:18 · 3天` for a weekly
+ * window). The absolute time answers "when", the countdown answers "how soon".
  */
 export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr?: string): {
 	resetText: string;
@@ -35,7 +41,7 @@ export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr
 		// the backend keeps reporting the previous boundary once the quota is
 		// back at 100%, and a countdown into the past would be nonsense. Hide
 		// the time but tell the caller so it can say "已重置" instead of a
-		// mysterious blank (2026-10-16: every full 5h row lost its ↻ note).
+		// mysterious blank.
 		if (Number.isNaN(d.getTime()) || diffMs <= 0) return { resetText: '', expired: true };
 
 		const totalMins = Math.ceil(diffMs / 60000);
@@ -50,8 +56,8 @@ export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr
 		const hh = d.getHours().toString().padStart(2, '0');
 		const mm = d.getMinutes().toString().padStart(2, '0');
 		const resetText = isWeekly
-			? `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm} (${countdown})`
-			: `${hh}:${mm} (${countdown})`;
+			? `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm} · ${countdown}`
+			: `${hh}:${mm} · ${countdown}`;
 
 		return { resetText, expired: false };
 	} catch {
@@ -59,56 +65,24 @@ export function formatQuotaWindow(t: (key: AgyLocaleKey) => string, resetTimeStr
 	}
 }
 
-interface QuotaColors {
-	bar: string;
-	text: string;
-	bg: string;
-	border: string;
-}
-
-function getQuotaColors(pct: number): QuotaColors {
-	if (pct < 0) {
-		return {
-			bar: 'var(--agy-quota-none-border)',
-			text: 'var(--agy-quota-none-text)',
-			bg: 'var(--agy-quota-none-bg)',
-			border: 'var(--agy-quota-none-border)',
-		};
-	}
-	if (pct <= 20) {
-		return {
-			bar: 'linear-gradient(90deg, #dc2626, #ef4444)',
-			text: 'var(--agy-quota-low-text)',
-			bg: 'var(--agy-quota-low-bg)',
-			border: 'var(--agy-quota-low-border)',
-		};
-	}
-	if (pct <= 50) {
-		return {
-			bar: 'linear-gradient(90deg, #d97706, #f59e0b)',
-			text: 'var(--agy-quota-med-text)',
-			bg: 'var(--agy-quota-med-bg)',
-			border: 'var(--agy-quota-med-border)',
-		};
-	}
-	return {
-		bar: 'linear-gradient(90deg, #059669, #10b981)',
-		text: 'var(--agy-quota-high-text)',
-		bg: 'var(--agy-quota-high-bg)',
-		border: 'var(--agy-quota-high-border)',
-	};
+/** Severity of a remaining fraction: plenty / caution / critical / unreported. */
+function toneOf(pct: number): 'ok' | 'warn' | 'low' | 'none' {
+	if (pct < 0) return 'none';
+	if (pct <= 20) return 'low';
+	if (pct <= 50) return 'warn';
+	return 'ok';
 }
 
 const FIVE_H_MS = 5 * 3_600_000;
 const SEVEN_D_MS = 7 * 24 * 3_600_000;
 
 function describePacing(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
+	t: Translate,
 	windowDurationMs: number,
 	resetStr: string,
 	rawFraction?: number,
 	rawReset?: string,
-) {
+): { tooltipText: string | undefined; showTimeMarker: boolean; markerLeftPct: number } {
 	const pacing = typeof rawFraction === 'number' ? computeQuotaPacing(rawFraction, rawReset, windowDurationMs) : null;
 	const paceLabel = pacing === null ? ''
 		: pacing.status === 'surplus' ? t('quota.paceSurplus', { pct: Math.round(Math.abs(pacing.surplus) * 100) })
@@ -121,182 +95,90 @@ function describePacing(
 		: resetStr ? `↻ ${resetStr}` : undefined;
 	const showTimeMarker = pacing !== null && (pacing.status === 'surplus' || pacing.status === 'on_track' || pacing.status === 'burning_fast');
 	const markerLeftPct = showTimeMarker ? Math.max(2, Math.min(98, Math.round(pacing.timeRemainingFraction * 100))) : 0;
-	return { pacing, tooltipText, showTimeMarker, markerLeftPct };
+	return { tooltipText, showTimeMarker, markerLeftPct };
 }
 
-const renderLine = (
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
+function renderBarRow(
+	t: Translate,
 	windowName: string,
 	percent: number,
-	c: QuotaColors,
-	resetStr: string,
+	resetNote: string,
 	windowDurationMs: number,
 	rawFraction?: number,
 	rawReset?: string,
 	isRefreshing = false,
-): unknown => {
-	// Only animate shimmer while an active quota refresh is running — never pin
-	// infinite animations on every static `—` (unreported) bar, which caused
-	// Chromium/Electron scroll flicker across multi-account lists.
-	const isShimmer = isRefreshing;
-	const { pacing, tooltipText, showTimeMarker, markerLeftPct } = describePacing(t, windowDurationMs, resetStr, rawFraction, rawReset);
-	return h('div', { className: 'agy-quota-line', style: { display: 'flex', alignItems: 'center', fontSize: '11.5px', margin: '2px 0', minWidth: 0 } },
-		h('span', { title: windowName, style: { width: '64px', color: 'var(--agy-text-window-label)', fontSize: '11px', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, windowName),
-		h('div', {
-			className: isShimmer ? 'agy-shimmer-track' : '',
-			style: { ...S.progressBarBg, position: 'relative' },
-			title: tooltipText,
-		},
+): unknown {
+	const tone = toneOf(percent);
+	const { tooltipText, showTimeMarker, markerLeftPct } = describePacing(t, windowDurationMs, resetNote, rawFraction, rawReset);
+	return h('div', {
+		className: 'agy-bar',
+		'data-busy': isRefreshing ? 'true' : 'false',
+	},
+		h('span', { className: 'agy-bar-label', title: windowName }, windowName),
+		h('div', { className: 'agy-bar-track', title: tooltipText },
 			h('div', {
-				className: 'agy-progress-fill',
-				style: {
-					width: `${percent < 0 ? 100 : percent}%`,
-					height: '100%',
-					background: c.bar,
-					borderRadius: '3px',
-				},
+				className: 'agy-bar-fill',
+				'data-tone': tone,
+				style: { width: `${percent < 0 ? 0 : percent}%` },
 			}),
 			showTimeMarker ? h('span', {
+				className: 'agy-bar-marker',
 				title: t('quota.timeMarkerTitle'),
-				style: {
-					position: 'absolute',
-					left: `${markerLeftPct}%`,
-					top: '-1px',
-					bottom: '-1px',
-					width: '1.5px',
-					background: 'var(--agy-text-primary)',
-					opacity: 0.55,
-					pointerEvents: 'none',
-				},
+				style: { left: `${markerLeftPct}%` },
 			}) : null,
 		),
-		h('span', {
-			title: tooltipText,
-			style: {
-				padding: '1px 5px',
-				borderRadius: '4px',
-				background: c.bg,
-				color: c.text,
-				border: `1px solid ${c.border}`,
-				fontWeight: 700,
-				fontSize: '11px',
-				lineHeight: 1.2,
-				cursor: tooltipText ? 'help' : 'default',
-				minWidth: '36px',
-				textAlign: 'center',
-				flexShrink: 0,
-			},
-		}, percent < 0 ? '—' : `${percent}%`),
-		h('div', {
-			style: {
-				display: 'inline-flex',
-				alignItems: 'center',
-				justifyContent: 'flex-end',
-				width: '150px',
-				minWidth: '150px',
-				flexShrink: 0,
-				marginLeft: '6px',
-				overflow: 'hidden',
-			},
-		},
-			resetStr
-				? h('span', { title: resetStr, style: { color: 'var(--agy-text-secondary)', fontSize: '10.5px', fontWeight: 500, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, `↻ ${resetStr}`)
-				: pacing?.status === 'unactivated'
-					? h('span', { title: t('quota.unactivated'), style: { color: 'var(--agy-text-tertiary)', fontSize: '10px', fontWeight: 500, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' } }, t('quota.unactivated'))
-					: null,
-		),
+		h('span', { className: 'agy-bar-pct', 'data-tone': tone, title: tooltipText }, percent < 0 ? '—' : `${percent}%`),
+		h('span', { className: 'agy-bar-reset', title: resetNote || tooltipText }, resetNote),
 	);
-};
+}
 
-function formatCooldownTip(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
+/** `18分钟` / `1小时 4分钟` — the remaining part of a family cooldown. */
+function cooldownLeft(t: Translate, cooldownUntil: number, now: number): string {
+	const mins = Math.max(1, Math.ceil((cooldownUntil - now) / 60_000));
+	const hours = Math.floor(mins / 60);
+	const rem = mins % 60;
+	return hours > 0 ? `${hours}${t('duration.hour')} ${rem}${t('duration.minute')}` : `${mins}${t('duration.minute')}`;
+}
+
+function renderFamilyStatus(
+	t: Translate,
 	familyKey: 'google' | 'argon' | 'anthropic' | 'openai',
 	acc: ManagedAccount,
 	now: number,
-): string {
-	const cd = effectiveFamilyCooldown(acc, familyKey);
-	if (cd && cd.cooldownUntil > now) {
-		const mins = Math.max(1, Math.ceil((cd.cooldownUntil - now) / 60_000));
-		const hours = Math.floor(mins / 60);
-		const rem = mins % 60;
-		const left = hours > 0 ? `${hours}${t('duration.hour')} ${rem}${t('duration.minute')}` : `${mins}${t('duration.minute')}`;
-		return `${cd.reason} · ${left}`;
-	}
-	return t('status.cooldown');
-}
-
-function renderFamilyHeaderActions(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
-	cooling: boolean,
-	cooldownTip: string,
 	familyActions?: FamilyBarActions,
 ): unknown {
+	const cooling = isFamilyCooling(acc, familyKey, now);
 	if (cooling) {
-		return h('div', { style: { display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 } },
-			h('span', {
-				key: 'cd-badge',
-				title: cooldownTip,
-				style: {
-					...S.badgeTag!,
-					background: 'rgba(245, 158, 11, 0.15)',
-					color: '#f59e0b',
-					borderColor: 'rgba(245, 158, 11, 0.4)',
-					gap: '3px',
-					fontSize: '10px',
-					padding: '1px 5px',
-					fontWeight: 700,
-					whiteSpace: 'nowrap',
-				},
-			}, uiIcon('alert', 10, '#f59e0b'), t('status.cooldown')),
+		const cd = effectiveFamilyCooldown(acc, familyKey);
+		const left = cd && cd.cooldownUntil > now ? cooldownLeft(t, cd.cooldownUntil, now) : '';
+		const tip = cd && cd.cooldownUntil > now
+			? `${cd.reason} · ${left}`
+			: t('status.cooldown');
+		return h('span', { className: 'agy-fam-note', 'data-tone': 'warn' },
+			agyGlyph('alert', 11),
+			h('span', { title: tip }, left === '' ? t('status.cooldown') : `${t('status.cooldown')} ${left}`),
 			familyActions?.onClearCooldown ? h(Button, {
-				key: 'clear-cd',
-				variant: 'default',
+				variant: 'ghost',
 				size: 'sm',
-				className: 'agy-btn',
-				style: {
-					color: 'var(--agy-warn-btn-text)',
-					borderColor: 'var(--agy-warn-btn-border)',
-					background: 'var(--agy-warn-btn-bg)',
-					gap: '3px',
-					fontSize: '10.5px',
-					padding: '1px 6px',
-					height: '20px',
-				},
-				disabled: familyActions.clearingCooldown,
+				title: tip,
+				disabled: familyActions.clearingCooldown === true,
 				onClick: familyActions.onClearCooldown,
-			}, ...(familyActions.clearingCooldown
-				? [Spinner(), t('account.clearCooldown')]
-				: [uiIcon('zap', 10, 'var(--agy-warn-btn-text)'), ` ${t('account.clearCooldown')}`])) : null,
+			}, ...(familyActions.clearingCooldown === true ? [Spinner()] : []), t('account.clearCooldown')) : null,
 		);
 	}
 	if (familyActions?.isActive) {
-		return h('span', {
-			key: 'fam-active',
-			title: t('status.inUse'),
-			style: {
-				...S.badgeTag!,
-				background: 'rgba(16, 185, 129, 0.12)',
-				color: '#10b981',
-				borderColor: 'rgba(16, 185, 129, 0.45)',
-				gap: '3px',
-				fontSize: '10px',
-				padding: '1px 5px',
-				fontWeight: 700,
-				whiteSpace: 'nowrap',
-				flexShrink: 0,
-			},
-		}, uiIcon('zap', 10, '#10b981'), t('status.inUse'));
+		return h('span', { className: 'agy-fam-note', 'data-tone': 'ok' }, t('status.inUse'));
 	}
 	return null;
 }
 
 /**
- * One family's quota block: brand mark, per-family active/cooling controls,
- * and 5h/weekly bars with reset countdowns. Module-level so the settings
- * section and the Plugins-page dashboard render IDENTICAL quota visuals.
+ * One family's quota block: brand mark, live family state, and the 5-hour /
+ * weekly bars. A weekly-only family (free tier, dedicated Argon bucket) hides
+ * the 5-hour row so the block mirrors the real quota structure.
  */
 export function renderFamilyQuotaBar(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
+	t: Translate,
 	label: string,
 	familyKey: 'google' | 'argon' | 'anthropic' | 'openai',
 	acc: ManagedAccount,
@@ -305,84 +187,48 @@ export function renderFamilyQuotaBar(
 ): unknown {
 	const info = acc.quotas[familyKey];
 	const now = Date.now();
-	const cooling = isFamilyCooling(acc, familyKey, now);
-	const inLocalCooldown = isFamilyInCooldown(acc, familyKey, now);
-	const cooldownTip = inLocalCooldown ? formatCooldownTip(t, familyKey, acc, now) : t('status.cooldown');
 
-	// 5-Hour limit
 	const has5h = typeof info?.remainingFraction === 'number' && Number.isFinite(info.remainingFraction);
 	const pct5h = has5h ? Math.max(0, Math.min(100, Math.round(info!.remainingFraction! * 100))) : -1;
 	const w5h = formatQuotaWindow(t, info?.resetTime);
 
-	// Weekly limit
 	const hasWeekly = typeof info?.weeklyFraction === 'number' && Number.isFinite(info.weeklyFraction);
 	const pctWeekly = hasWeekly ? Math.max(0, Math.min(100, Math.round(info!.weeklyFraction! * 100))) : -1;
 	const wWeekly = formatQuotaWindow(t, info?.weeklyResetTime);
 
-	const c5h = getQuotaColors(pct5h);
-	const cWeekly = getQuotaColors(pctWeekly);
-
 	const note5h = w5h.resetText ? w5h.resetText : staleResetNote(t, w5h.expired, has5h, pct5h, info?.updatedAt);
 	const noteWeekly = wWeekly.resetText ? wWeekly.resetText : staleResetNote(t, wWeekly.expired, hasWeekly, pctWeekly, info?.updatedAt);
-	const isActive = Boolean(!cooling && familyActions?.isActive);
-	const borderColor = isActive
-		? 'var(--dsw-alias-state-business-primary, #3b82f6)'
-		: cooling
-			? 'rgba(245, 158, 11, 0.45)'
-			: 'var(--agy-border-box)';
 
-	return h('div', {
-		style: {
-			margin: '4px 0',
-			padding: '5px 8px',
-			background: 'var(--agy-bg-subbox)',
-			borderRadius: '6px',
-			border: `1px solid ${borderColor}`,
-		},
-	},
-		h('div', {
-			style: {
-				display: 'flex',
-				alignItems: 'center',
-				justifyContent: 'space-between',
-				flexWrap: 'wrap',
-				gap: '6px',
-				minWidth: 0,
-				fontWeight: 700,
-				fontSize: '12px',
-				marginBottom: '3px',
-				color: 'var(--agy-text-primary)',
-			},
-		},
-			h('div', { style: { display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 } },
-				brandIcon(FAMILY_BRAND[familyKey], 13),
-				h('span', null, label),
-			),
-			renderFamilyHeaderActions(t, cooling, cooldownTip, familyActions),
+	const status = renderFamilyStatus(t, familyKey, acc, now, familyActions);
+	return h('div', { className: 'agy-fam' },
+		h('div', { className: 'agy-fam-head' },
+			h('span', { className: 'agy-fam-name' }, brandIcon(FAMILY_BRAND[familyKey], 12), h('span', null, label)),
+			status,
 		),
-		// Hide the 5-hour row when a family is weekly-only (e.g. Free-tier Gemini or
-		// dedicated Argon weekly bucket) so the card reflects the real quota structure.
-		(has5h || (!hasWeekly && familyKey !== 'argon')) ? renderLine(t, t('quota.fiveHour'), pct5h, c5h, note5h, FIVE_H_MS, info?.remainingFraction, info?.resetTime, isRefreshing) : null,
-		renderLine(t, t('quota.weekly'), pctWeekly, cWeekly, noteWeekly, SEVEN_D_MS, info?.weeklyFraction, info?.weeklyResetTime, isRefreshing),
-		renderModelPauses(t, acc, now),
+		(has5h || (!hasWeekly && familyKey !== 'argon'))
+			? renderBarRow(t, t('quota.fiveHour'), pct5h, note5h, FIVE_H_MS, info?.remainingFraction, info?.resetTime, isRefreshing)
+			: null,
+		renderBarRow(t, t('quota.weekly'), pctWeekly, noteWeekly, SEVEN_D_MS, info?.weeklyFraction, info?.weeklyResetTime, isRefreshing),
+		renderModelPauses(t, familyKey, acc, now),
 	);
 }
 
 /**
- * Model buckets that are paused while the family stays healthy — the image
- * model is the common case (`gemini-3.1-flash-image`). Shown under the family
- * bars so "76% but the image model is out" is legible instead of invisible.
+ * Model buckets paused while the family stays healthy — the image model is the
+ * common case (`gemini-3.1-flash-image`). Shown under the family bars so
+ * "76% but the image model is out" is legible instead of invisible.
  */
-function renderModelPauses(t: (key: AgyLocaleKey) => string, acc: ManagedAccount, now: number): unknown {
+function renderModelPauses(t: Translate, familyKey: 'google' | 'argon' | 'anthropic' | 'openai', acc: ManagedAccount, now: number): unknown {
 	const paused = Object.entries(acc.modelCooldowns ?? {})
-		.filter(([, cd]) => cd.cooldownUntil > now)
+		// A model bucket belongs to ONE family; a cooldown must not be echoed under
+		// every family block of the same account.
+		.filter(([model, cd]) => cd.cooldownUntil > now && modelFamilyOf(model) === familyKey)
 		.sort(([a], [b]) => a.localeCompare(b));
 	if (paused.length === 0) return null;
 	const label = paused
 		.map(([model, cd]) => `${model} → ${new Date(cd.cooldownUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`)
 		.join(' · ');
-	return h('div', { style: { marginTop: '2px', fontSize: '10px', fontWeight: 600, color: '#f59e0b', wordBreak: 'break-word' } },
-		`${t('quota.modelPaused')}: ${label}`);
+	return h('div', { className: 'agy-fam-foot' }, `${t('quota.modelPaused')}: ${label}`);
 }
 
 /**
@@ -390,12 +236,10 @@ function renderModelPauses(t: (key: AgyLocaleKey) => string, acc: ManagedAccount
  *
  * A passed boundary means the window rolled over, so the stored fraction
  * describes the PREVIOUS window, not the current one. At 100% that is exactly
- * "reset · available". Below 100% the row used to render a bare percentage with
- * no time marker at all, which reads as a live figure — reported 2026-11-23 on
- * an account stuck at 91% whose 5-hour boundary had passed 33 hours earlier.
+ * "reset · available". Below 100% the row must not read as a live figure.
  */
 function staleResetNote(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
+	t: Translate,
 	expired: boolean,
 	hasValue: boolean,
 	percent: number,
@@ -417,33 +261,28 @@ function formatSnapshotStamp(ms: number): string {
 }
 
 /**
- * One-line "quota unavailable" note for an account whose last refresh produced
- * no authoritative snapshot.
+ * One note for an account whose last refresh produced no authoritative
+ * snapshot.
  *
- * WHY (live 2026-11-19): `buildFamilyQuotas` deliberately keeps the previous
- * complete value when the summary failed — a partial fallback must never
- * overwrite good data — so a refused account renders yesterday's percentages
- * with nothing to say they are old. The user reported exactly that as "the
- * second account is stuck". The numbers stay honest; the freshness does not
- * get to hide.
+ * WHY: `buildFamilyQuotas` deliberately keeps the previous complete value when
+ * the summary failed — a partial fallback must never overwrite good data — so a
+ * refused account would otherwise render yesterday's percentages with nothing
+ * to say they are old. The numbers stay honest; the freshness does not get to
+ * hide.
  */
-export function renderQuotaUnavailableNote(
-	t: (key: AgyLocaleKey, vars?: Record<string, string | number>) => string,
-	acc: ManagedAccount,
-): unknown {
+export function renderQuotaUnavailableNote(t: Translate, acc: ManagedAccount): unknown {
 	const state = acc.quotaUnavailable;
 	if (!state) return null;
 	const stamps = Object.values(acc.quotas).map((q) => q?.updatedAt ?? 0).filter((ts) => ts > 0);
 	const oldest = stamps.length > 0 ? Math.min(...stamps) : 0;
 	// `no_summary_access` only DESCRIBES a free-tier shape when the account has no
 	// 5-hour window at all. A paid account that already reported one is being
-	// refused transiently; calling it "free-tier" contradicted its own Pro badge
-	// and 5h bar in the SAME card (reported 2026-11-23).
+	// refused transiently; calling it "free-tier" would contradict its own Pro
+	// tag and 5h bar in the SAME card.
 	//
 	// The 5h reading only counts as evidence while it is NEWER than the refusal:
 	// a 5h bar frozen from before the account was refused says nothing about the
-	// plan it has NOW (a lapsed Pro account keeps its old 100% row and would
-	// otherwise be described as a refused paid account — reported 2026-11-23).
+	// plan it has NOW.
 	const has5hEvidence = Object.values(acc.quotas).some(
 		(q) => typeof q?.remainingFraction === 'number' && (q?.updatedAt ?? 0) > state.since,
 	);
@@ -452,39 +291,26 @@ export function renderQuotaUnavailableNote(
 		: `quota.unavailable.${state.reason}`;
 	const reason = t(reasonKey as AgyLocaleKey);
 	const isCritical = state.reason === 'validation_required' || state.reason === 'tos_violation';
-	const toneText = isCritical ? 'var(--agy-quota-low-text)' : 'var(--agy-quota-med-text)';
-	const toneBg = isCritical ? 'var(--agy-quota-low-bg)' : 'var(--agy-quota-med-bg)';
-	const toneBorder = isCritical ? 'var(--agy-quota-low-border)' : 'var(--agy-quota-med-border)';
 	const actionUrl = typeof state.actionUrl === 'string' && state.actionUrl.startsWith('https://') ? state.actionUrl : undefined;
 	return h('div', {
 		key: 'agy-quota-unavailable',
-		style: {
-			display: 'flex',
-			alignItems: 'center',
-			flexWrap: 'wrap',
-			gap: '5px',
-			margin: '2px 0 5px 0',
-			padding: '3px 7px',
-			borderRadius: '6px',
-			fontSize: '11px',
-			fontWeight: 600,
-			color: toneText,
-			background: toneBg,
-			border: `1px solid ${toneBorder}`,
-		},
+		className: 'agy-note',
+		'data-tone': isCritical ? 'danger' : 'warn',
 	},
-		uiIcon('alert', 10, toneText),
-		h('span', null, `${t('quota.unavailableTitle')} · ${reason}`),
-		actionUrl
-			? h('a', {
-				href: actionUrl,
-				target: '_blank',
-				rel: 'noopener noreferrer',
-				style: { color: toneText, textDecoration: 'underline', fontWeight: 700 },
-			}, t('quota.verifyNow'))
-			: null,
-		oldest > 0
-			? h('span', { style: { fontWeight: 500, opacity: 0.85 } }, t('quota.unavailableSince', { time: formatSnapshotStamp(oldest) }))
-			: null,
+		h('span', { className: 'agy-note-icon' }, agyGlyph('alert', 12)),
+		h('div', { className: 'agy-note-body' },
+			`${t('quota.unavailableTitle')} · ${reason}`,
+			actionUrl
+				? h('a', {
+					href: actionUrl,
+					target: '_blank',
+					rel: 'noopener noreferrer',
+					style: { marginLeft: '6px' },
+				}, t('quota.verifyNow'))
+				: null,
+			oldest > 0
+				? h('span', { style: { marginLeft: '2px' } }, t('quota.unavailableSince', { time: formatSnapshotStamp(oldest) }))
+				: null,
+		),
 	);
 }

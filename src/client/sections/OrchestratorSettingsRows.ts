@@ -1,4 +1,9 @@
-// Orchestrator Planner / Executor rows rendered inside SettingsSection -> Runtime Controls.
+// Orchestrator Planner / Executor seats: one model dropdown and one effort
+// dropdown per seat.
+//
+// agy has a fixed role whitelist (`orchestrator-model-roles`), so the model list
+// is filtered per seat; the effort list follows the CHOSEN model, and a stale
+// effort is cleared when the new model cannot express it.
 
 import {
 	modelEfforts,
@@ -10,7 +15,6 @@ import {
 import type { Translator } from '../hooks/useTranslation.ts';
 import { h } from '../react.ts';
 import type { CatalogModelView, StatusPayload } from '../status.ts';
-import { S } from '../styles.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { Select } from '../ui/Select.ts';
 
@@ -64,8 +68,8 @@ export function renderOrchestratorRows(
 	async function onModelChange(spec: OrchestratorRoleSpec, nextModel: string, currentEffort: string): Promise<void> {
 		await setCfg(spec.modelKey, nextModel);
 		if (currentEffort.trim() === '') return;
-		// Each seat has its own agy whitelist (issue #204), so the effort lookup
-		// must use the SAME role-filtered catalog the select rendered from.
+		// Each seat has its own agy whitelist (#204), so the effort lookup must use
+		// the SAME role-filtered catalog the select rendered from.
 		const roleCatalog = orchestratorRoleModelsFor(spec.role, catalogModels);
 		const trimmed = nextModel.trim();
 		const entry = trimmed === '' ? undefined : roleCatalog.find((m) => m.id === trimmed);
@@ -84,23 +88,24 @@ export function renderOrchestratorRows(
 		return h(Row, {
 			key: spec.role,
 			left: rowCaption(t(spec.titleKey), t(spec.descKey)),
-			right: h('div', { style: S.cfgRowRight },
+			right: [
 				h(Select, {
+					key: 'model',
 					ariaLabel: t(spec.modelAriaKey),
 					disabled: busy,
 					value: currentModel,
 					options: translateModelOptions(currentModel, roleCatalog, autoLabel),
-					style: { maxWidth: '100%' },
 					onChange: (e: { target?: { value?: string } }) => void onModelChange(spec, e?.target?.value ?? '', currentEffort),
 				}),
 				h(Select, {
+					key: 'effort',
 					ariaLabel: t(spec.effortAriaKey),
 					disabled: busy || effortOptions.length <= 1,
 					value: currentEffort,
 					options: effortOptions,
 					onChange: (e: { target?: { value?: string } }) => void setCfg(spec.effortKey, e?.target?.value ?? ''),
 				}),
-			),
+			],
 		});
 	});
 }

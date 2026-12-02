@@ -1,13 +1,19 @@
-// Runtime controls exposed in SettingsSection: permission mode (skip/auto/accept-edits/plan),
-// OS terminal sandbox (--sandbox), execution transport (cli/acp),
-// multi-account customization sync, and default custom agent (--agent).
+// Runtime controls: permission policy, OS sandbox, transport, background wakeup,
+// the reverse MCP bridge and the default custom agent.
+//
+// Every row states its current value in the control itself — a switch for a
+// binary, a select for an enumerated policy — so no row needs a "current: …"
+// label to be readable.
+
 import { h, useEffect, useState } from '../react.ts';
-import { S } from '../styles.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
 import type { StatusPayload } from '../status.ts';
 import { Button } from '../ui/Button.ts';
+import { TextField } from '../ui/Field.ts';
 import { Row, rowCaption } from '../ui/Row.ts';
 import { segGroup } from '../ui/SegGroup.ts';
+import { Select } from '../ui/Select.ts';
+import { Switch } from '../ui/Switch.ts';
 
 export interface RuntimeControlsProps {
 	t: Translator;
@@ -16,54 +22,49 @@ export interface RuntimeControlsProps {
 	setCfg: (key: string, value: unknown) => Promise<void>;
 }
 
-function boolRow(opts: {
+function switchRow(opts: {
+	key: string;
 	t: Translator;
 	title: string;
 	desc: string;
 	cfgKey: string;
 	value: boolean;
+	tag?: string;
 	loadingAction: string | null;
 	setCfg: (key: string, value: unknown) => Promise<void>;
 }): unknown {
+	const busy = opts.loadingAction === `config:${opts.cfgKey}`;
+	const title = opts.tag === undefined ? opts.title : `${opts.title} · ${opts.tag}`;
 	return h(Row, {
-		left: rowCaption(opts.title, opts.desc),
-		right: segGroup([
-			h(Button, {
-				key: 'on',
-				variant: opts.value ? 'segActive' : 'seg',
-				disabled: opts.loadingAction === 'config:' + opts.cfgKey,
-				onClick: () => void opts.setCfg(opts.cfgKey, true),
-			}, opts.t('config.on')),
-			h(Button, {
-				key: 'off',
-				variant: !opts.value ? 'segActive' : 'seg',
-				disabled: opts.loadingAction === 'config:' + opts.cfgKey,
-				onClick: () => void opts.setCfg(opts.cfgKey, false),
-			}, opts.t('config.off')),
-		]),
+		key: opts.key,
+		left: rowCaption(title, opts.desc),
+		right: h(Switch, {
+			checked: opts.value,
+			label: opts.title,
+			disabled: busy,
+			onChange: () => void opts.setCfg(opts.cfgKey, !opts.value),
+		}),
 	});
 }
 
-function renderPermissionModeRow(props: RuntimeControlsProps): unknown {
+function renderPermissionRow(props: RuntimeControlsProps): unknown {
 	const { t, status, loadingAction, setCfg } = props;
-	const cur = status.permissionMode || 'skip';
-	const modes: Array<{ id: string; label: string }> = [
-		{ id: 'skip', label: t('config.modeSkip') },
-		{ id: 'auto', label: t('config.modeAuto') },
-		{ id: 'accept-edits', label: t('config.modeAcceptEdits') },
-		{ id: 'plan', label: t('config.modePlan') },
+	const modes = [
+		{ value: 'skip', label: t('config.modeSkip') },
+		{ value: 'auto', label: t('config.modeAuto') },
+		{ value: 'accept-edits', label: t('config.modeAcceptEdits') },
+		{ value: 'plan', label: t('config.modePlan') },
 	];
 	return h(Row, {
-		style: { gap: '10px', flexWrap: 'wrap' },
+		key: 'permission',
 		left: rowCaption(t('config.permissionMode'), t('config.permissionModeDesc')),
-		right: segGroup(
-			modes.map((m) => h(Button, {
-				key: m.id,
-				variant: cur === m.id ? 'segActive' : 'seg',
-				disabled: loadingAction === 'config:permissionMode',
-				onClick: () => void setCfg('permissionMode', m.id),
-			}, m.label)),
-		),
+		right: h(Select, {
+			value: status.permissionMode || 'skip',
+			options: modes,
+			ariaLabel: t('config.permissionMode'),
+			disabled: loadingAction === 'config:permissionMode',
+			onChange: (e: { target?: { value?: string } }) => void setCfg('permissionMode', e?.target?.value ?? 'skip'),
+		}),
 	});
 }
 
@@ -71,81 +72,71 @@ function renderTransportRow(props: RuntimeControlsProps): unknown {
 	const { t, status, loadingAction, setCfg } = props;
 	const transport = status.transport === 'acp' ? 'acp' : 'cli';
 	const acpInfo = status.acpStatus;
-	// The badge must describe the REAL machine, not just the pool's own map:
+	// The stat must describe the REAL machine, not just the pool's own map:
 	// `activeProcesses` excludes draining children and any stray `agy acp` the
-	// pool lost track of, which is how "1 进程" was shown while two servers ran.
+	// pool lost track of, which is how "1 process" was shown while two servers
+	// ran.
 	const procTotal = acpInfo
 		? (acpInfo.activeProcesses ?? 0) + (acpInfo.drainingProcesses ?? 0) + (acpInfo.strayProcesses ?? 0)
 		: 0;
 	const notes: string[] = [];
-	if (acpInfo && (acpInfo.drainingProcesses ?? 0) > 0) {
-		notes.push(t('config.acpStatsDraining', { draining: acpInfo.drainingProcesses }));
-	}
-	if (acpInfo && (acpInfo.strayProcesses ?? 0) > 0) {
-		notes.push(t('config.acpStatsStray', { stray: acpInfo.strayProcesses }));
-	}
-	const statsLabel = acpInfo === undefined || acpInfo === null
+	if ((acpInfo?.drainingProcesses ?? 0) > 0) notes.push(t('config.acpStatsDraining', { draining: acpInfo!.drainingProcesses! }));
+	if ((acpInfo?.strayProcesses ?? 0) > 0) notes.push(t('config.acpStatsStray', { stray: acpInfo!.strayProcesses! }));
+	const stats = acpInfo === undefined || acpInfo === null || transport !== 'acp'
 		? ''
-		: t('config.acpStats', { procs: procTotal, sessions: acpInfo.sessions }) + (notes.length > 0 ? ' ' + notes.join(' ') : '');
+		: ` · ${t('config.acpStats', { procs: procTotal, sessions: acpInfo.sessions })}${notes.length > 0 ? ` ${notes.join(' ')}` : ''}`;
 	return h(Row, {
-		style: { gap: '10px', flexWrap: 'wrap' },
-		left: rowCaption(t('config.transport'), t('config.transportDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-			transport === 'acp' && acpInfo
-				? h('span', { style: S.badgeTag, title: t('config.acpStatsHint') }, statsLabel)
-				: null,
-			segGroup([
-				h(Button, {
-					key: 'cli',
-					variant: transport === 'cli' ? 'segActive' : 'seg',
-					disabled: loadingAction === 'config:transport',
-					onClick: () => void setCfg('transport', 'cli'),
-				}, t('config.transportCli')),
-				h(Button, {
-					key: 'acp',
-					variant: transport === 'acp' ? 'segActive' : 'seg',
-					disabled: loadingAction === 'config:transport',
-					onClick: () => void setCfg('transport', 'acp'),
-				}, t('config.transportAcp')),
-			]),
-		),
+		key: 'transport',
+		left: rowCaption(t('config.transport'), `${t('config.transportDesc')}${stats}`),
+		right: segGroup([
+			h(Button, {
+				key: 'cli',
+				variant: transport === 'cli' ? 'segActive' : 'seg',
+				disabled: loadingAction === 'config:transport',
+				onClick: () => void setCfg('transport', 'cli'),
+			}, t('config.transportCli')),
+			h(Button, {
+				key: 'acp',
+				variant: transport === 'acp' ? 'segActive' : 'seg',
+				disabled: loadingAction === 'config:transport',
+				onClick: () => void setCfg('transport', 'acp'),
+			}, t('config.transportAcp')),
+		]),
 	});
 }
 
-function renderAgentRow(props: RuntimeControlsProps & {
-	draft: string;
-	setDraft: (v: string) => void;
-}): unknown {
+function renderAgentRow(props: RuntimeControlsProps & { draft: string; setDraft: (v: string) => void }): unknown {
 	const { t, status, loadingAction, setCfg, draft, setDraft } = props;
 	const saved = (status.agent ?? '').trim();
 	const busy = loadingAction === 'config:agent';
 	return h(Row, {
+		key: 'agent',
 		left: rowCaption(t('config.agent'), t('config.agentDesc')),
-		right: h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', maxWidth: '100%' } },
-			h('input', {
-				style: { ...S.input, width: '165px', maxWidth: '100%', padding: '3px 8px', fontSize: '11.5px' },
+		right: [
+			h(TextField, {
+				key: 'field',
 				value: draft,
 				placeholder: t('config.agentPlaceholder'),
-				'aria-label': t('config.agent'),
-				onChange: (e: { target?: { value?: string } }) => setDraft(e?.target?.value ?? ''),
+				ariaLabel: t('config.agent'),
+				onChange: setDraft,
 			}),
 			h(Button, {
+				key: 'save',
 				variant: 'default',
 				size: 'sm',
-				className: 'agy-btn',
 				disabled: busy || draft.trim() === saved,
 				onClick: () => void setCfg('agent', draft.trim()),
 			}, t('config.save')),
 			saved !== ''
 				? h(Button, {
-					variant: 'default',
+					key: 'clear',
+					variant: 'ghost',
 					size: 'sm',
-					className: 'agy-btn',
 					disabled: busy,
 					onClick: () => void setCfg('agent', ''),
 				}, t('config.clear'))
 				: null,
-		),
+		],
 	});
 }
 
@@ -156,9 +147,10 @@ export function RuntimeControlsSection(props: RuntimeControlsProps): unknown {
 		setAgentDraft(status.agent ?? '');
 	}, [status.agent]);
 
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
-		renderPermissionModeRow(props),
-		boolRow({
+	return h('div', { className: 'agy-rows' },
+		renderPermissionRow(props),
+		switchRow({
+			key: 'sandbox',
 			t,
 			title: t('config.sandbox'),
 			desc: t('config.sandboxDesc'),
@@ -170,7 +162,8 @@ export function RuntimeControlsSection(props: RuntimeControlsProps): unknown {
 		renderTransportRow(props),
 		// Opt-in: an absent field means "off", so the switch must not claim to be
 		// on when the host never reported a value.
-		boolRow({
+		switchRow({
+			key: 'wakeup',
 			t,
 			title: t('config.backgroundWakeup'),
 			desc: t('config.backgroundWakeupDesc'),
@@ -180,14 +173,15 @@ export function RuntimeControlsSection(props: RuntimeControlsProps): unknown {
 			setCfg,
 		}),
 		// Reverse MCP bridge: experimental and off by default, but it MUST be
-		// reachable from the panel — it used to have no UI, no settable HTTP key,
-		// and a hand-edited runtime-overrides.json that never took effect (#196).
-		boolRow({
+		// reachable from the panel (#196).
+		switchRow({
+			key: 'mcp',
 			t,
 			title: t('config.mcpBridge'),
 			desc: t('config.mcpBridgeDesc'),
 			cfgKey: 'mcpBridge',
 			value: status.mcpBridge === true,
+			tag: t('config.experimental'),
 			loadingAction,
 			setCfg,
 		}),

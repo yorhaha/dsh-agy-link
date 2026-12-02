@@ -1,4 +1,9 @@
-// Antigravity settings console: header, OAuth form, and tabbed module router.
+// Antigravity console: the app shell (top bar, nav) and the connect panel.
+//
+// The page is a single column of sections — no cards inside cards, no pill
+// badges stacked next to a title. Everything the panel can change is a row with
+// its current value in the control; everything it can report is one line of
+// text or one dot.
 
 import { WRITE_TIMEOUT_MS } from '../api.ts';
 import type { AccountPoolData } from '../../common/pool-types.ts';
@@ -9,21 +14,25 @@ import { useAccounts } from '../hooks/useAccounts.ts';
 import { useAuthFlow } from '../hooks/useAuthFlow.ts';
 import { useConfig } from '../hooks/useConfig.ts';
 import { agyGlyph } from '../agy-glyph.ts';
-import { agyIcon, uiIcon } from '../icons.ts';
+import { agyIcon } from '../icons.ts';
 import { h, useEffect, useRef, useState } from '../react.ts';
 import { acquireOverlaySuspend } from '../scroll-guard.ts';
 import { useAgyStatus } from '../status.ts';
-import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
+import { TextArea, TextField } from '../ui/Field.ts';
+import { segGroup } from '../ui/SegGroup.ts';
 import { Spinner } from '../ui/Spinner.ts';
 import { Toast, type ToastNotice, type ToastType } from '../ui/Toast.ts';
-import { renderConsoleTabContent, type ConsoleTabId } from './ConsoleTabs.ts';
+import { renderConsoleNav, renderConsoleTabContent, type ConsoleTabId } from './ConsoleTabs.ts';
 
 let rememberedConsoleTab: ConsoleTabId = 'accounts';
 
 export function resetConsoleTabForTest(): void {
 	rememberedConsoleTab = 'accounts';
 }
+
+/** Slightly longer than a bounded write, so a normal failure still shows its own toast. */
+const BUSY_TIMEOUT_MS = WRITE_TIMEOUT_MS + 5_000;
 
 /** Bound any action busy flag so a stalled fetch never leaves a spinner stuck. */
 function useBusyAction(): [string | null, (value: string | null) => void] {
@@ -43,9 +52,6 @@ function useBusyAction(): [string | null, (value: string | null) => void] {
 	return [loadingAction, set];
 }
 
-/** Slightly longer than a bounded write, so a normal failure still shows its own toast. */
-const BUSY_TIMEOUT_MS = WRITE_TIMEOUT_MS + 5_000;
-
 function useConsoleToast(): {
 	toast: ToastNotice | null;
 	clearToast: () => void;
@@ -55,8 +61,8 @@ function useConsoleToast(): {
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useEffect(() => () => {
 		// Unmount must not leave a pending timer writing state into a dead
-		// component; a second same-text toast also used to be cleared early
-		// by the FIRST toast's leftover timer.
+		// component; a second same-text toast also used to be cleared early by the
+		// FIRST toast's leftover timer.
 		if (timerRef.current !== null) clearTimeout(timerRef.current);
 	}, []);
 	const showToast = (text: string, type: ToastType = 'info') => {
@@ -74,8 +80,10 @@ export interface SettingsSectionProps {
 	isModal?: boolean;
 	onClose?: () => void;
 	/** 'card' (default) keeps the settings/plugins-console chrome; 'page' renders
-	 * a full sidebar page (large header, sticky tabs, scrollable body). */
+	 * a full sidebar page (top bar, nav, scrollable column). */
 	layout?: 'card' | 'page';
+	/** Open this tab instead of the remembered one (deep link, preview harness). */
+	initialTab?: ConsoleTabId;
 }
 
 export function createSettingsSection(locale: LocaleLike): (props?: SettingsSectionProps) => unknown {
@@ -91,7 +99,7 @@ export function createSettingsSection(locale: LocaleLike): (props?: SettingsSect
 		const [aliasInputs, setAliasInputs] = useState<Record<string, string>>({});
 		const [editingAliasId, setEditingAliasId] = useState<string | null>(null);
 		const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({});
-		const [activeTab, setActiveTabState] = useState<ConsoleTabId>(() => rememberedConsoleTab);
+		const [activeTab, setActiveTabState] = useState<ConsoleTabId>(() => _props?.initialTab ?? rememberedConsoleTab);
 
 		const selectTab = (tab: ConsoleTabId): void => {
 			rememberedConsoleTab = tab;
@@ -123,16 +131,14 @@ export function createSettingsSection(locale: LocaleLike): (props?: SettingsSect
 		const accounts = pool?.accounts ?? [];
 
 		if (status === null) {
-			return h('div', { style: { ...S.container!, minHeight: '120px', display: 'flex', alignItems: 'center', justifyContent: 'center' } },
-				h('span', { style: S.muted }, Spinner(), t('status.loading')),
-			);
+			return h('div', { className: 'agy-empty' }, Spinner(), h('span', null, t('status.loading')));
 		}
 
 		const isAuthed = authPhase === 'ok' || accounts.length > 0;
 		const refreshAllBusy = loadingAction === 'refresh:all' || (status.quotaRefreshing?.length ?? 0) > 0;
-		const headerActions = {
-			onAdd: () => { selectTab('accounts'); auth.setAddingAccount(true); },
-			onRefreshAll: () => void accountActions.refreshQuota(),
+		const addAccount = (): void => {
+			selectTab('accounts');
+			auth.setAddingAccount(true);
 		};
 		const tabContent = renderConsoleTabContent({
 			t, activeTab, onSelectTab: selectTab, status, pool, accounts,
@@ -140,7 +146,8 @@ export function createSettingsSection(locale: LocaleLike): (props?: SettingsSect
 			hiddenModelSet: new Set(status.hiddenModels ?? []),
 			selectedModelSet: new Set(status.selectedModels ?? []),
 			loadingAction, effortLabels: effortLabels(t),
-			addAccountSection: renderAddAccountSection(t, auth, pool, loadingAction !== null, loadingAction),
+			addAccountSection: renderConnectPanel(t, auth, pool, loadingAction !== null, loadingAction),
+			onAdd: addAccount,
 			proxyInputs, setProxyInputs, editingProxyId, setEditingProxyId,
 			aliasInputs, setAliasInputs, editingAliasId, setEditingAliasId,
 			expandedModels, toggleExpand,
@@ -148,227 +155,187 @@ export function createSettingsSection(locale: LocaleLike): (props?: SettingsSect
 			setCfg: config.setCfg, setSelectedModels: config.setSelectedModels,
 			setHiddenModels: (ids: ReadonlyArray<string>) => config.setCfg('hiddenModels', [...ids]),
 		});
+		const nav = renderConsoleNav({ t, activeTab, onSelectTab: selectTab });
+		const head = renderHead({
+			t, layout, isAuthed,
+			isBusy: loadingAction !== null,
+			refreshAllBusy,
+			onAdd: addAccount,
+			onRefreshAll: () => void accountActions.refreshQuota(),
+		});
 
-		if (layout === 'page') {
-			// The page shell (ConsolePage) supplies the `.agy2-root` surface and the
-			// measured `data-narrow` flag; here we return only the app content.
-			return h('div', { className: 'agy2-surface' },
-				renderPageHeader(t, isAuthed, auth.addingAccount, loadingAction !== null, refreshAllBusy, headerActions),
-				h(Toast, { toast, onClose: clearToast, t }),
-				tabContent,
-			);
-		}
-
-		return h('div', { className: 'agy-console', style: S.container },
-			renderHeader(t, isAuthed, auth.addingAccount, loadingAction !== null, refreshAllBusy, headerActions),
+		return h('div', { className: layout === 'page' ? 'agy2-surface' : 'agy2-surface agy2-inline' },
+			head,
+			nav,
 			h(Toast, { toast, onClose: clearToast, t }),
-			tabContent,
+			layout === 'page'
+				? h('div', { className: 'agy2-scroll' }, h('div', { className: 'agy2-page' }, tabContent))
+				: h('div', { className: 'agy2-page' }, tabContent),
 		);
 	};
 }
 
 /**
- * Application header for the sidebar page: a brand mark and title/subtitle on
- * the left, a live status pill and the primary actions on the right. The narrow
- * reflow (wrap + full-width, equal action buttons) is driven by the measured
- * `data-narrow` flag on the page root, not by a viewport media query, so it also
- * stacks correctly in a narrow split view or with the sidebar open.
+ * The app bar: brand, live account health and the two global actions. It is the
+ * same row in both layouts — only the surrounding chrome differs.
  */
-function renderPageHeader(
-	t: Translator,
-	isAuthed: boolean,
-	addingAccount: boolean,
-	isBusy: boolean,
-	isRefreshAllBusy: boolean,
-	actions: { onAdd: () => void; onRefreshAll: () => void },
-): unknown {
-	return h('div', { className: 'agy2-header' },
-		h('span', { className: 'agy2-mark' }, agyIcon(22)),
-		h('div', { className: 'agy2-headtitles' },
-			h('h1', { className: 'agy2-title' }, t('section.label')),
-			h('p', { className: 'agy2-subtitle' }, t('page.subtitle')),
+function renderHead(params: {
+	t: Translator;
+	layout: 'card' | 'page';
+	isAuthed: boolean;
+	isBusy: boolean;
+	refreshAllBusy: boolean;
+	onAdd: () => void;
+	onRefreshAll: () => void;
+}): unknown {
+	const { t, layout, isAuthed, isBusy, refreshAllBusy, onAdd, onRefreshAll } = params;
+	return h('div', { className: layout === 'page' ? 'agy2-top' : 'agy2-cardhead' },
+		h('div', { className: 'agy2-brand' },
+			agyIcon(layout === 'page' ? 18 : 16),
+			h('span', { className: 'agy2-brand-name' }, t('section.label')),
 		),
-		h('span', { className: 'agy2-pill', 'data-tone': isAuthed ? 'ok' : 'warn' },
-			isAuthed ? t('status.ready') : t('status.needsAuth')),
-		h('div', { className: 'agy2-headactions' },
-			!addingAccount ? h('button', {
-				type: 'button', className: 'agy2-btn', 'data-variant': 'primary',
+		h('div', { className: 'agy2-status' },
+			h('span', { className: 'agy-dot', 'data-tone': isAuthed ? 'ok' : 'warn' }),
+			isAuthed ? t('status.ready') : t('status.needsAuth'),
+		),
+		h('div', { className: 'agy2-actions' },
+			h(Button, {
+				variant: 'icon',
+				title: t('header.refreshQuota'),
+				'aria-label': t('header.refreshQuota'),
+				disabled: isBusy || refreshAllBusy,
+				onClick: onRefreshAll,
+			}, refreshAllBusy ? Spinner() : agyGlyph('refresh', 14)),
+			h(Button, {
+				variant: 'icon',
+				title: t('account.add'),
+				'aria-label': t('account.add'),
 				disabled: isBusy,
-				onClick: actions.onAdd,
-			}, agyGlyph('plus', 14, '#ffffff'), t('account.add')) : null,
-			h('button', {
-				type: 'button', className: 'agy2-btn',
-				disabled: isBusy || isRefreshAllBusy,
-				onClick: actions.onRefreshAll,
-			}, ...(isRefreshAllBusy ? [Spinner(), t('header.refreshing')] : [agyGlyph('refresh', 14, 'currentColor'), t('header.refreshQuota')])),
+				onClick: onAdd,
+			}, agyGlyph('plus', 14)),
 		),
 	);
 }
 
-function renderHeader(
+function renderConnectFields(
 	t: Translator,
-	isAuthed: boolean,
-	addingAccount: boolean,
-	isBusy: boolean,
-	isRefreshAllBusy: boolean,
-	actions: { onAdd: () => void; onRefreshAll: () => void },
+	auth: ReturnType<typeof useAuthFlow>,
+	pool: AccountPoolData | undefined,
 ): unknown {
-	return h('div', { style: S.headerCard },
-		h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
-			agyIcon(18),
-			h('span', { style: { fontWeight: 700, fontSize: '14px', color: 'var(--agy-text-primary)' } }, 'Antigravity'),
-			h('span', { style: isAuthed ? S.badgeReady : S.badgeUnready }, isAuthed ? t('status.ready') : t('status.needsAuth')),
-		),
-		h('div', { className: 'agy-header-actions', style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' } },
-			!addingAccount ? h(Button, {
-				variant: 'primary', size: 'sm', className: 'agy-btn',
-				style: { gap: '4px', height: '24px', padding: '2px 8px', fontSize: '11.5px' },
-				onClick: actions.onAdd,
-			}, uiIcon('plus', 12, '#ffffff'), ` ${t('account.add')}`) : null,
-			h(Button, {
-				variant: 'default', size: 'sm', className: 'agy-btn',
-				style: { gap: '4px', height: '24px', padding: '2px 8px', fontSize: '11.5px' },
-				disabled: isBusy || isRefreshAllBusy,
-				onClick: actions.onRefreshAll,
-			}, ...(isRefreshAllBusy ? [Spinner(), t('header.refreshing')] : [uiIcon('refresh', 12, 'var(--agy-text-btn)'), ` ${t('header.refreshQuota')}`])),
-		),
+	return h('div', { className: 'agy2-panel-fields' },
+		h(TextField, {
+			key: 'alias',
+			value: auth.aliasInput,
+			placeholder: t('account.aliasPlaceholder'),
+			ariaLabel: t('aria.aliasInput'),
+			onChange: auth.setAliasInput,
+		}),
+		h(TextField, {
+			key: 'proxy',
+			value: auth.addProxyInput,
+			placeholder: pool?.systemProxy ? `${t('account.proxyPlaceholder')} (${pool.systemProxy})` : t('account.proxyPlaceholder'),
+			ariaLabel: t('aria.proxyInput'),
+			onChange: auth.setAddProxyInput,
+		}),
 	);
 }
 
-function renderTokenImportForm(
+function renderBrowserForm(
 	t: Translator,
 	auth: ReturnType<typeof useAuthFlow>,
 	pool: AccountPoolData | undefined,
 	isBusy: boolean,
 	loadingAction: string | null,
 ): unknown {
-	return h('div', null,
-		h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' } },
-			h('textarea', {
-				style: { ...S.input, minHeight: '68px', resize: 'vertical', fontFamily: 'monospace', fontSize: '11px' },
-				value: auth.tokenInput,
-				placeholder: t('auth.tokenPlaceholder'),
-				'aria-label': t('auth.tokenPlaceholder'),
-				onChange: (e: { target: { value: string } }) => auth.setTokenInput(e.target.value),
-			}),
-			h('input', {
-				style: S.input,
-				value: auth.aliasInput,
-				placeholder: t('account.aliasPlaceholder'),
-				'aria-label': t('aria.aliasInput'),
-				onChange: (e: { target: { value: string } }) => auth.setAliasInput(e.target.value),
-			}),
-			h('input', {
-				style: S.input,
-				value: auth.addProxyInput,
-				placeholder: pool?.systemProxy ? `${t('account.proxyPlaceholder')} (${pool.systemProxy})` : t('account.proxyPlaceholder'),
-				'aria-label': t('aria.proxyInput'),
-				onChange: (e: { target: { value: string } }) => auth.setAddProxyInput(e.target.value),
-			}),
-		),
-		h('div', { style: { display: 'flex', gap: '8px' } },
+	const opening = loadingAction === 'account:beginAdd';
+	return h('div', { className: 'agy2-panel-fields' },
+		renderConnectFields(t, auth, pool),
+		h('div', { className: 'agy2-panel-actions' },
 			h(Button, {
-				variant: 'primary', className: 'agy-btn',
-				style: { gap: '4px' },
-				disabled: isBusy || !auth.tokenInput.trim(),
-				onClick: () => void auth.handleImportToken(),
-			}, ...(loadingAction === 'account:importToken' ? [Spinner(), t('auth.importingToken')] : [uiIcon('arrowDown', 12, '#ffffff'), ` ${t('auth.importToken')}`])),
-			h(Button, {
-				variant: 'default', className: 'agy-btn',
-				onClick: () => void auth.handleCancelAddAccount(),
-			}, t('cancel')),
-		),
-	);
-}
-
-function renderBrowserOAuthForm(
-	t: Translator,
-	auth: ReturnType<typeof useAuthFlow>,
-	pool: AccountPoolData | undefined,
-	isBusy: boolean,
-	loadingAction: string | null,
-): unknown {
-	const { flowPhase, poolAuth } = auth;
-	return h('div', null,
-		h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '12px' } },
-			h('input', {
-				style: S.input,
-				value: auth.aliasInput,
-				placeholder: t('account.aliasPlaceholder'),
-				'aria-label': t('aria.aliasInput'),
-				onChange: (e: { target: { value: string } }) => auth.setAliasInput(e.target.value),
-			}),
-			h('input', {
-				style: S.input,
-				value: auth.addProxyInput,
-				placeholder: pool?.systemProxy ? `${t('account.proxyPlaceholder')} (${pool.systemProxy})` : t('account.proxyPlaceholder'),
-				'aria-label': t('aria.proxyInput'),
-				onChange: (e: { target: { value: string } }) => auth.setAddProxyInput(e.target.value),
-			}),
-		),
-		h('div', { style: { display: 'flex', gap: '8px' } },
-			h(Button, {
-				variant: 'primary', className: 'agy-btn',
-				style: { gap: '4px' },
+				variant: 'primary',
 				disabled: isBusy,
 				onClick: () => void auth.handleBeginAddAccount(),
-			}, ...(loadingAction === 'account:beginAdd' ? [Spinner(), t('auth.openingBrowser')] : [uiIcon('externalLink', 12, '#ffffff'), ` ${t('auth.openBrowser')}`])),
-			h(Button, {
-				variant: 'default', className: 'agy-btn',
-				onClick: () => void auth.handleCancelAddAccount(),
-			}, t('cancel')),
+			}, ...(opening ? [Spinner()] : [agyGlyph('externalLink', 13)]), opening ? t('auth.openingBrowser') : t('auth.openBrowser')),
+			h(Button, { variant: 'ghost', onClick: () => void auth.handleCancelAddAccount() }, t('cancel')),
 		),
-		flowPhase === 'failed' ? h('div', {
-			style: { ...S.muted!, color: 'var(--agy-danger-text)', marginTop: '8px', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 },
-		}, uiIcon('alert', 12, 'var(--agy-danger-text)'), auth.safeMessage(poolAuth?.code)) : null,
+		auth.flowPhase === 'failed'
+			? h('div', { className: 'agy-note', 'data-tone': 'danger' },
+				h('span', { className: 'agy-note-icon' }, agyGlyph('alert', 12)),
+				h('div', { className: 'agy-note-body' }, auth.safeMessage(auth.poolAuth?.code)))
+			: null,
 	);
 }
 
-function renderWaitingCodeForm(
+function renderTokenForm(
+	t: Translator,
+	auth: ReturnType<typeof useAuthFlow>,
+	pool: AccountPoolData | undefined,
+	isBusy: boolean,
+	loadingAction: string | null,
+): unknown {
+	const importing = loadingAction === 'account:importToken';
+	return h('div', { className: 'agy2-panel-fields' },
+		h(TextArea, {
+			key: 'token',
+			value: auth.tokenInput,
+			placeholder: t('auth.tokenPlaceholder'),
+			ariaLabel: t('auth.tokenPlaceholder'),
+			rows: 4,
+			onChange: auth.setTokenInput,
+		}),
+		renderConnectFields(t, auth, pool),
+		h('div', { className: 'agy2-panel-actions' },
+			h(Button, {
+				variant: 'primary',
+				disabled: isBusy || !auth.tokenInput.trim(),
+				onClick: () => void auth.handleImportToken(),
+			}, ...(importing ? [Spinner()] : [agyGlyph('arrowDown', 13)]), importing ? t('auth.importingToken') : t('auth.importToken')),
+			h(Button, { variant: 'ghost', onClick: () => void auth.handleCancelAddAccount() }, t('cancel')),
+		),
+	);
+}
+
+function renderWaitingForm(
 	t: Translator,
 	auth: ReturnType<typeof useAuthFlow>,
 	isBusy: boolean,
 	loadingAction: string | null,
 ): unknown {
 	const { flowPhase, poolAuth } = auth;
-	return h('div', null,
-		h('div', { style: { display: 'flex', alignItems: 'center', color: 'var(--agy-text-secondary)', marginBottom: '8px', lineHeight: 1.5, fontSize: '12px' } },
+	const activating = loadingAction === 'account:completeAdd';
+	return h('div', { className: 'agy2-panel-fields' },
+		h('div', { style: { display: 'flex', alignItems: 'center', gap: '7px', color: 'var(--agy-text-3)', fontSize: '11.5px' } },
 			Spinner(),
 			flowPhase === 'exchanging' ? t('auth.exchanging') : t('auth.waiting'),
 		),
-		poolAuth?.url ? h('div', { style: { marginBottom: '8px' } },
-			h('a', {
+		poolAuth?.url
+			? h('a', {
 				href: poolAuth.url,
 				target: '_blank',
-				style: { color: 'var(--dsw-alias-state-business-primary, #2563eb)', textDecoration: 'underline', fontSize: '12px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' },
-			}, uiIcon('externalLink', 12, 'currentColor'), t('auth.openManual')),
-		) : null,
-		h('div', { style: { color: 'var(--agy-text-tertiary)', marginBottom: '6px', fontSize: '11px', fontWeight: 500 } },
-			t('auth.pasteHint'),
-		),
-		h('div', { style: { display: 'flex', gap: '8px' } },
-			h('input', {
-				style: S.input,
+				rel: 'noopener noreferrer',
+				style: { display: 'inline-flex', alignItems: 'center', gap: '5px', color: 'var(--agy-accent)', fontSize: '12px', fontWeight: 500 },
+			}, agyGlyph('externalLink', 12), t('auth.openManual'))
+			: null,
+		h('div', { className: 'agy2-panel-actions' },
+			h(TextField, {
+				key: 'code',
 				value: auth.authCodeInput,
 				placeholder: t('auth.codePlaceholder'),
-				'aria-label': t('aria.authCodeInput'),
-				onChange: (e: { target: { value: string } }) => auth.setAuthCodeInput(e.target.value),
+				ariaLabel: t('aria.authCodeInput'),
+				onChange: auth.setAuthCodeInput,
 			}),
 			h(Button, {
-				variant: 'primary', className: 'agy-btn',
-				style: { gap: '4px' },
+				variant: 'primary',
 				disabled: isBusy || !auth.authCodeInput.trim(),
 				onClick: () => void auth.handleCompleteAddAccount(),
-			}, ...(loadingAction === 'account:completeAdd' ? [Spinner(), t('auth.activating')] : [uiIcon('check', 12, '#ffffff'), ` ${t('auth.activate')}`])),
-			h(Button, {
-				variant: 'default', className: 'agy-btn',
-				onClick: () => void auth.handleCancelAddAccount(),
-			}, t('cancel')),
+			}, ...(activating ? [Spinner()] : []), activating ? t('auth.activating') : t('auth.activate')),
+			h(Button, { variant: 'ghost', onClick: () => void auth.handleCancelAddAccount() }, t('cancel')),
 		),
 	);
 }
 
-function renderAddAccountSection(
+/** The connect panel: two ways in, one panel, opened from the app bar. */
+function renderConnectPanel(
 	t: Translator,
 	auth: ReturnType<typeof useAuthFlow>,
 	pool: AccountPoolData | undefined,
@@ -377,39 +344,43 @@ function renderAddAccountSection(
 ): unknown {
 	const { addingAccount, flowActive } = auth;
 	if (!addingAccount) return null;
-	return h('div', { style: S.authModal, role: 'group', 'aria-label': t('account.add') },
-		h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' } },
-			h('div', { style: { fontWeight: 700, fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--agy-text-primary)' } },
-				uiIcon('plus', 13, 'var(--agy-btn-primary-bg)'),
-				t('account.add'),
-			),
-			!flowActive ? h('div', { style: { display: 'flex', gap: '4px' } },
+	return h('div', { className: 'agy2-panel', role: 'group', 'aria-label': t('account.add') },
+		h('div', { className: 'agy2-panel-head' },
+			h('span', { className: 'agy2-panel-title' }, t('account.add')),
+			h(Button, {
+				variant: 'icon',
+				size: 'sm',
+				title: t('cancel'),
+				'aria-label': t('cancel'),
+				onClick: () => void auth.handleCancelAddAccount(),
+			}, agyGlyph('close', 12)),
+		),
+		!flowActive
+			? segGroup([
 				h(Button, {
-					variant: !auth.importMode ? 'primary' : 'default',
-					size: 'sm', className: 'agy-btn',
-					style: { height: '22px', fontSize: '11px', padding: '1px 8px' },
+					key: 'browser',
+					variant: !auth.importMode ? 'segActive' : 'seg',
 					onClick: () => auth.setImportMode(false),
 				}, t('auth.browserTab')),
 				h(Button, {
-					variant: auth.importMode ? 'primary' : 'default',
-					size: 'sm', className: 'agy-btn',
-					style: { height: '22px', fontSize: '11px', padding: '1px 8px' },
+					key: 'token',
+					variant: auth.importMode ? 'segActive' : 'seg',
 					onClick: () => auth.setImportMode(true),
 				}, t('auth.tokenTab')),
-			) : null,
-		),
+			])
+			: null,
 		!flowActive
 			? (auth.importMode
-				? renderTokenImportForm(t, auth, pool, isBusy, loadingAction)
-				: renderBrowserOAuthForm(t, auth, pool, isBusy, loadingAction))
-			: renderWaitingCodeForm(t, auth, isBusy, loadingAction),
+				? renderTokenForm(t, auth, pool, isBusy, loadingAction)
+				: renderBrowserForm(t, auth, pool, isBusy, loadingAction))
+			: renderWaitingForm(t, auth, isBusy, loadingAction),
 	);
 }
 
 /**
  * Effort labels for the dropdowns. Localised when the locale defines the id,
- * otherwise agy's own English name (Low/Medium/High/Extra/Max) — the same
- * names the host's model menu shows, so both surfaces read identically.
+ * otherwise agy's own English name (Low/Medium/High/Extra/Max) — the same names
+ * the host's model menu shows, so both surfaces read identically.
  */
 function effortLabels(t: Translator): EffortLabels {
 	return {

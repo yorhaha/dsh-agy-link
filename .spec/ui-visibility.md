@@ -36,12 +36,35 @@
 - HTTP 面：`src/transport/http/routes/config.ts` 白名单 + `status.ts` 直出。
 - 运行时切换无需刷新页面：状态轮询推送新快照，已挂载组件重渲染。
 
+## 控制台视觉契约（2026-12-02 重设计）
+
+侧栏整页（`sidebar.panellist` → `main`）与插件详情页卡片复用**同一套组件**，所以样式分层必须只有一套：
+
+```
+console-tokens.ts   --agy-* 语义令牌，每个值都是宿主 --dsw-alias-*（明暗由宿主切换）
+global-css.ts       原语（.agy-btn/.agy-switch/.agy-check/.agy-seg/.agy-field/.agy-row/.agy-note/
+                    .agy-bar/.agy-fam/.agy-acct/.agy-model…）＋ 680px 窄屏规则
+popover-css.ts      会话顶栏浮层（.agy-popover/.agy-sub-*），插件唯一允许投影子的地方
+console-app-css.ts  页面外壳（.agy2-top/.agy2-nav/.agy2-surface/.agy2-page/.agy2-section/.agy2-inline…）
+```
+
+契约要点（改动前先读，改完用测试兜住）：
+
+- **只用令牌配色。** 组件里不得出现裸 hex（开关圆点是唯一例外）；令牌必须先在 `console-tokens.ts` 声明。`test/client-account-card-style.test.ts` 同时校验「用了必声明」与「声明值来自 `--dsw-`」。
+- **一套结构。** 分区标题（11.5px 三级色）+ `.agy-rows` 细线行 + 控件在右。不允许卡片套卡片、不允许左色条、不允许给每张卡片加阴影（阴影只留给浮层：`.agy-popover`）。圆角只有两级：控件 6px、容器 10px。
+- **控件即状态。** 布尔用 `.agy-switch`（`role="switch"` + `aria-checked`），多选用 `.agy-check`（`role="checkbox"`），枚举策略用原生下拉，少量短枚举用 `.agy-seg`。不要再出现「开启/关闭」药丸对或需要额外文字说明当前值的行。
+- **文案上限。** 行说明保留一句（完整句子进 `title`）；页面副标题、分区导语、chips 提示段落这类「辅助说明」不写——布局本身要说清。新增键必须四语言齐全（`en` 不含中日韩字符）。
+- **账号块顺序固定**：身份（圆点/名称/套餐/停用标签）→ 问题说明（最多两条：鉴权 + 配额刷新）→ 每个可用家族一行（5 小时 / 周 + 重置倒计时 + 冷却与清除）→ 模型明细折叠。可用家族**不再折叠**，因为「正在冷却的家族」正是用户要找的信息。
+- **动作不依赖 hover。** 图标按钮带 `aria-label`，读屏器与检查 DOM 的 agent 与鼠标看到的是同一组动作。
+
+调色与观感的验证方式是像素而不是代码：`npm run preview:console -- <dir>`（即 `scripts/preview-console.mts`）用真实组件（SSR + jsdom 点击）＋宿主令牌渲染独立 HTML，覆盖三个标签、明/暗、1440/430px 与连接面板/展开明细/空账号等状态。
+
 ## 窄屏降级（渐进增强，不是开关）
 
-`src/client/global-css.ts` 在 `max-width: 680px` 下让设置行纵向排列、分段控件与输入框占满整行；
-`@media (max-width: 420px)` 再收紧一层。这些规则同时覆盖 `.agy-console`（控制台整页）与原生设置
-面板里不带 `.agy-console` 作用域的 `.agy-row`——设置区块会渲染在 `.agy-console` 之外，所以选择器
-不能只写控制台作用域。
+两条机制并存，缺一不可：
+
+- **按测量宽度重排页面外壳。** `ConsolePage` 测量自身宽度并在 `.agy2-root` 上写 `data-narrow`（阈值 640px），因为主列可能远窄于视口（开侧栏、分栏、手机）。`console-app-css.ts` 用 `.agy2-root[data-narrow="true"]` 收紧顶栏、标签条与内容边距。
+- **按视口重排共享原语。** 插件详情页卡片没有可测量的页面外壳，所以行、分段控件、输入框、配额列、账号块的 680px 规则放在 `global-css.ts` 的 `@media (max-width: 680px)`，且**不能**依赖 `.agy2-root` 祖先。配额行在窄屏改成三行网格：标签＋百分比＋重置在上，进度槽独占一行。
 
 ## 文件链接必须在右侧边栏预览而不是系统程序（issue #141）
 
@@ -68,7 +91,7 @@
 
 ## 子代理可见性：顶栏下拉，复用 job 面板的「外观」而非 job 账本（2026-11-23）
 
-agy 的协同专员（`Builder N`、`Concept Artist` 等）此前只能作为滚动中的思考行出现。现在在会话顶栏提供一个紧凑计数控件，展开即见「运行中 / 已结束」分区：角色 · 类型、当前动作、走动耗时。
+agy 的协同专员（`Builder N`、`Concept Artist` 等）此前只能作为滚动中的思考行出现。现在在会话顶栏提供一个紧凑计数控件，展开即见**运行中**的子代理：角色 · 类型、当前动作、已运行时长。已结束的不出现——agy 的描述文件永久保留，历史分区会变成一块常驻的噪音。
 
 - **数据源**：`SubagentTracker.snapshot()`（读 agy 会话目录 `.system_generated/subagents/*.json`）→ `features/subagent/live.ts` 按 DSH session 注册 → `/status.subagents` → 顶栏按注入的 `sessionId` 只显示本会话。
 - **为什么不注册成 DSH job**（虽然 `dsh-client-ui-jobs` 本来就是这么显示子代理的）：

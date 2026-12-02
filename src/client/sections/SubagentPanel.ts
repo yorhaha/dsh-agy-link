@@ -57,40 +57,16 @@ function row(t: (key: string) => string, it: SubagentItem, now: number): unknown
 	const words = durationWords(t)
 	const end = it.running ? now : it.lastAt
 	const elapsed = formatElapsed(end - it.startedAt, words)
-	const tone = it.running ? '#10b981' : 'var(--agy-text-secondary)'
-	return h('div', {
-		key: `sub-${it.conversationId}`,
-		style: {
-			display: 'flex', alignItems: 'flex-start', gap: '7px',
-			padding: '5px 8px', borderRadius: '6px', background: 'var(--agy-bg-subbox)',
-		},
-	},
-		h('span', {
-			style: {
-				width: '7px', height: '7px', borderRadius: '50%', background: tone,
-				flexShrink: 0, marginTop: '5px',
-			},
-		}),
-		h('div', { style: { flex: 1, minWidth: 0 } },
-			h('div', {
-				style: {
-					display: 'flex', alignItems: 'baseline', gap: '5px',
-					fontSize: '11.5px', fontWeight: 700, color: 'var(--agy-text-primary)',
-					whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-				},
-			},
-				h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, it.role),
-				h('span', { style: { fontWeight: 500, fontSize: '10px', color: 'var(--agy-text-secondary)' } }, `· ${it.typeName}`),
+	return h('div', { key: `sub-${it.conversationId}`, className: 'agy-popover-row' },
+		h('span', { className: 'agy-dot', 'data-tone': it.running ? 'ok' : undefined }),
+		h('div', { className: 'agy-sub-main' },
+			h('div', { className: 'agy-sub-name' },
+				h('span', { className: 'agy-sub-role' }, it.role),
+				h('span', { className: 'agy-sub-type' }, `· ${it.typeName}`),
 			),
-			h('div', {
-				title: it.lastAction,
-				style: {
-					fontSize: '10.5px', color: 'var(--agy-text-secondary)', marginTop: '1px',
-					whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-				},
-			}, it.lastAction),
+			h('div', { className: 'agy-sub-action', title: it.lastAction }, it.lastAction),
 		),
-		h('span', { style: { fontSize: '10px', color: 'var(--agy-text-secondary)', flexShrink: 0, marginTop: '2px' } }, elapsed),
+		h('span', { className: 'agy-sub-when' }, elapsed),
 	)
 }
 
@@ -107,12 +83,12 @@ export function renderSubagentList(
 	now: number,
 ): unknown {
 	const running = items.filter((it) => it.running)
-	return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px', padding: '8px', minWidth: '260px', maxWidth: '340px' } },
+	return h('div', { className: 'agy-popover-body' },
 		running.length > 0
-			? h('div', { style: { fontSize: '10px', fontWeight: 700, color: 'var(--agy-text-secondary)', margin: '0 2px 2px' } }, `${t('subagent.running')} ${running.length}`)
+			? h('div', { className: 'agy-popover-label' }, `${t('subagent.running')} ${running.length}`)
 			: null,
 		...running.map((it) => row(t, it, now)),
-		running.length === 0 ? h('div', { style: { fontSize: '11px', color: 'var(--agy-text-secondary)' } }, t('subagent.empty')) : null,
+		running.length === 0 ? h('div', { className: 'agy-popover-empty' }, t('subagent.empty')) : null,
 	)
 }
 
@@ -160,18 +136,19 @@ export function SubagentControl(props: {
 	const runningItems = items.filter((i) => i.running)
 	if (runningItems.length === 0) return null
 	const runningCount = runningItems.length
-	const tint = '#8b5cf6'
 
 	const trigger = h(Button, {
-		variant: 'pill',
+		variant: 'ghost',
+		size: 'sm',
 		title: t('subagent.triggerTitle'),
-		className: 'agy-btn agy-subagent-chain',
-		style: { padding: '2px 8px', fontSize: '11px', gap: '4px' },
-		...(open ? {} : {}),
+		'aria-label': t('subagent.triggerTitle'),
+		'aria-expanded': open,
 		onClick: () => setOpen((v) => !v),
 	},
-		h('span', { style: { color: tint, fontSize: '11px' } }, '●'),
-		h('span', { style: { color: tint, fontWeight: 700, fontSize: '10.5px' } }, String(runningCount)),
+		h('span', { className: 'agy-sub-trigger' },
+			h('span', { className: 'agy-sub-mark', 'aria-hidden': 'true' }, '●'),
+			h('span', { className: 'agy-sub-count' }, String(runningCount)),
+		),
 	)
 
 	let panel: unknown = null
@@ -183,19 +160,14 @@ export function SubagentControl(props: {
 		panel = portalToBody(h('div', {
 			ref: (el: HTMLElement | null) => { panelRef.current = el },
 			role: 'dialog',
-			style: {
-				position: 'fixed', top: `${top}px`, right: `${right}px`, zIndex: 2147483000,
-				background: 'var(--agy-bg-header)', border: '1px solid var(--agy-border-card)',
-				borderRadius: '8px', boxShadow: 'var(--agy-shadow-card)', maxHeight: '60vh', overflow: 'auto',
-			},
+			className: 'agy-popover',
+			style: { top: `${top}px`, right: `${right}px` },
 		},
-			h('div', {
-				style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '7px 8px 0' },
-			},
-				h('strong', { style: { fontSize: '11.5px', color: 'var(--agy-text-primary)' } }, `${t('subagent.title')} · ${runningCount}`),
-				h('button', {
-					type: 'button',
-					style: { background: 'transparent', border: 'none', color: 'var(--agy-text-secondary)', cursor: 'pointer', fontSize: '11px' },
+			h('div', { className: 'agy-popover-head' },
+				h('span', { className: 'agy-popover-title' }, `${t('subagent.title')} · ${runningCount}`),
+				h(Button, {
+					variant: 'ghost',
+					size: 'sm',
 					onClick: () => setOpen(false),
 				}, t('console.close')),
 			),

@@ -31,10 +31,10 @@
 <p align="center">
   <img src="./docs/assets/model-picker.png" alt="模型选择器" width="240" />
   &nbsp;&nbsp;
-  <img src="./docs/assets/models-orchestrator.png" alt="模型与编排器" width="520" />
+  <img src="./docs/assets/models-orchestrator.png" alt="模型可见性与思考档位" width="520" />
 </p>
 <p align="center">
-  <img src="./docs/assets/settings.png" alt="功能与界面" width="380" />
+  <img src="./docs/assets/settings.png" alt="运行与斜杠命令" width="380" />
   &nbsp;&nbsp;
   <img src="./docs/assets/token-usage.png" alt="Token 用量" width="330" />
 </p>
@@ -67,7 +67,7 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| 🎨 4 标签控制台 | 账号与配额 / 模型与编排 / 功能与界面 / 运行；侧边栏面板入口，应用式整页（图标+计数标签条、卡片重排、窄屏堆叠） |
+| 🎨 3 标签控制台 | 账号 / 模型 / 运行；侧边栏面板入口，一条克制的设置栏（令牌配色、细线行、控件即状态、按测量宽度重排） |
 | 📋 模型目录与编排器 | 同步 agy 模型目录，允许清单（`selectedModels`）、Planner / Executor 独立配置 |
 | 🛡️ 权限与桥接 | `skip` / `auto` / `accept-edits` / `plan`（`/aplan` 只读）与 `--sandbox`；`mcpBridge` 按会话步骤桥接 DSH 工具 |
 | ⚡ 双传输 | 默认持久 `agy acp` 会话池，流前异常回退 CLI；后台配额刷新避让活跃回合 |
