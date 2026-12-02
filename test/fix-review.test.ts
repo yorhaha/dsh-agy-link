@@ -217,7 +217,7 @@ describe('models: fallback probe throttle', () => {
 
 describe('adapter: synthetic-message fallback', () => {
 	test('a pasted reminder block is forwarded when it is the only user content', async () => {
-		const mod = await import('../src/host/adapter.ts')
+		const mod = await import('../src/provider/prompt-text.ts')
 		const messages: Message[] = [
 			userText('<system-reminder>\nA skill is a reusable set of task-specific instructions\n</system-reminder>'),
 		]
@@ -226,7 +226,7 @@ describe('adapter: synthetic-message fallback', () => {
 	})
 
 	test('a real task still wins, and an image-only turn does not rescue older questions', async () => {
-		const mod = await import('../src/host/adapter.ts')
+		const mod = await import('../src/provider/prompt-text.ts')
 		const withReal: Message[] = [
 			userText('<system-reminder>noise</system-reminder>'),
 			userText('帮我修这个 bug'),

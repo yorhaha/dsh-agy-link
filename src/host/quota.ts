@@ -67,29 +67,20 @@ export {
   isStale5hBucket,
   mergeFallbackFamilyQuota,
   pickFamilyQuota,
-  QUOTA_WINDOW_MATCH_TOLERANCE_MS,
   sameQuotaWindow,
   shouldReleaseOrphanedCooldown,
   summaryHasArgonGroup,
 } from '../domain/quota/buckets.ts'
-export type { QuotaGroupShape } from '../domain/quota/buckets.ts'
 export {
   agyUserAgent,
-  AGY_UA_MIN_VERSION,
   normalizeStoredToken,
   sameCredentialGrant,
   staggerJitterMs,
 } from '../domain/quota/identity.ts'
 export type { StoredToken } from '../domain/quota/identity.ts'
-export { OAUTH_USERINFO_URL } from '../features/quota/http.ts'
-export {
-  readLinuxSecretToken,
-  readMacKeychainToken,
-  readWindowsCredentialToken,
-} from '../features/quota/token.ts'
-// Quota backend response shapes live in the pure parse module; keep the two
-// historically public types re-exported from here.
-export type { UserQuotaBucket, UserQuotaResponse } from '../domain/quota/parse.ts'
+// The quota backend response shape lives in the pure parse module; keep the
+// historically public response type re-exported from here.
+export type { UserQuotaResponse } from '../domain/quota/parse.ts'
 
 export function detectEmailFromAgyLogs(homeDir: string): string | undefined {
   const logDir = join(homeDir, '.gemini', 'antigravity-cli', 'log')

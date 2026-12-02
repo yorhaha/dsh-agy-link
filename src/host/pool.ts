@@ -20,8 +20,6 @@ import { PoolAdmin } from '../domain/accounts/admin.ts'
 import { earliestAvailableCountdown, earliestResetCountdown, sweepOldAgyLogs } from '../domain/accounts/countdown.ts'
 import { PoolStore } from '../domain/accounts/store.ts'
 import {
-  LOW_QUOTA_5H,
-  LOW_QUOTA_WEEKLY,
   explainIneligibility,
   isModelQuotaClear,
   isAccountEligible,
@@ -31,7 +29,6 @@ import { resolveAccountPlanTier } from '../common/plan-tier.ts'
 import { detectSystemProxy } from './wincred.ts'
 
 export { defaultPoolDir } from '../domain/accounts/paths.ts'
-export { LOW_QUOTA_5H, LOW_QUOTA_WEEKLY }
 export type { AccountIneligibilityReason }
 
 export class AccountPoolManager {
@@ -179,10 +176,6 @@ export class AccountPoolManager {
 
   setAccountPlanTier(id: string, tier: AccountPlanTier | undefined): boolean {
     return this.admin.setAccountPlanTier(id, tier)
-  }
-
-  setPlanTierOverride(id: string, tier: AccountPlanTier | undefined): boolean {
-    return this.admin.setPlanTierOverride(id, tier)
   }
 
   markAuthRequired(id: string, reason?: string): void {

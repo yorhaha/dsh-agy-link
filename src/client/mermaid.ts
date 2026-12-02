@@ -23,16 +23,8 @@ import { onScrollSettle } from './scroll-guard.ts'
 import { injectStyles } from './mermaid-loader.ts'
 import { cleanupTempElements, scan, scheduleScan, cancelScheduledScan } from './mermaid-render.ts'
 
-export { MERMAID_CSS, looksLikeMermaidSource, isMermaidBlock, isMermaidFence } from './mermaid-config.ts'
-export {
-	cleanupTempElements,
-	repairMermaidSource,
-	isInvalidOrCollapsedSvg,
-	enqueueMermaidRender,
-	sourceSignature,
-	mermaidScanAction,
-} from './mermaid-render.ts'
-export type { MermaidScanAction } from './mermaid-render.ts'
+export { looksLikeMermaidSource, isMermaidBlock, isMermaidFence } from './mermaid-config.ts'
+export { cleanupTempElements } from './mermaid-render.ts'
 
 let activeObserver: MutationObserver | null = null
 let domContentLoadedHandler: (() => void) | null = null

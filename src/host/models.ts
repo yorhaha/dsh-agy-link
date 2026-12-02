@@ -31,7 +31,6 @@ export {
   sanitizeCatalogEntries,
   type Catalog,
   type CatalogEntry,
-  type RawModel,
 } from '../domain/models/parse.ts'
 
 /** Check whether any enabled account in the pool has confirmed access to Argon. */

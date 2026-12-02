@@ -43,14 +43,14 @@
 
 ## 4. 结构化异常态：区分「需重登」「需网页验证」与「终态封禁」
 
-状态由 `accountAuthState(acc)`（`src/common/quota-bench.ts`）唯一推导，UI / `/agy pool` / 判定共用：
+状态由 `accountAuthState(acc)`（`src/common/quota-bench.ts`）唯一推导，UI / `/agy auth-status` / 判定共用：
 
 | 状态原因 | 判定特征 | 自动恢复语义 | UI 呈现 |
 | --- | --- | --- | --- |
 | `tos`（终态封禁） | `TOS_VIOLATION` / `violation of Terms of Service`（含 `appeal_url`） | **粘性隔离（#114）**：`clearAuthRequired(id, false)`、`needsAuthReverify()` 与配额自愈均不清除；仅用户显式重新授权/导入（`force = true`）可解除 | 红标「已封禁 (ToS)」+ 可点击 `appeal_url` |
 | `validation`（临时人机/手机验证） | `VALIDATION_REQUIRED` / `Verify your account`（含 `validation_url`） | 允许后台重验与验证完成后恢复；配额成功**不**清标（token 仍有效，issue #114 同理） | 红标「需安全验证」+ 可点击 `validation_url`，不误导重走 OAuth |
 | `relogin`（凭据过期/撤销） | 权威 `invalid_grant` / `revoked` / `unauthorized_client`，或连续 2 次非权威确认后升级 | 任意有效请求/配额成功即自动 `clearAuthRequired(id, false)`；快速复核窗口 2m（见下） | 红标「需重新登录」 |
-| `review`（待复核，非权威标记） | `authRequired` 且 `authError` 不含权威 OAuth 码、不是 TOS/验证（典型：agy 裸 "not signed in" 横幅、身份无法证明） | 后台快速复核（2m→30m 退避）或任何更新的配额快照即可清除 | **黄标**「认证复核中」，tooltip 说明无需重新登录；账号仍暂时不参与轮换 |
+| `review`（待复核，非权威标记） | `authRequired` 且 `authError` 不含权威 OAuth 码、不是 TOS/验证（典型：agy 裸 "not signed in" 横幅、身份无法证明） | 后台快速复核（2m→30m 退避）或任何更新的配额快照即可清除 | **黄标**「认证复核中」，tooltip 说明无需重新登录；账号仍暂时不满足资格 |
 
 ### 4.1 自愈节奏：从「最多 70 分钟」降到「一轮复核」
 
@@ -76,7 +76,7 @@
 
 ## 6. 三端免全局钥匙串隔离（`SSH_CONNECTION`）与外部独立登录保护（issue #145）
 
-- **`SSH_CONNECTION` 隔离（`agy >= 1.5`）**：`isolatedHomeEnv()` 为所有带独立 `dir` 的隔离池账号注入 `SSH_CONNECTION="127.0.0.1 0 127.0.0.1 0"`，`agy 1.5+` 将其识别为远程 SSH 会话并直接读写各自 `dir/.gemini/antigravity-cli/antigravity-oauth-token`，三端（含 Windows）绕开全局共享钥匙串/凭据管理器。Windows 下当 `supportsSshIsolation(agyVersion)` 成立时，隔离辅账号免除全局凭据槽排队与 ACP 切号驱逐，且 `QuotaService.readCliUsageFamilies` 可直接为隔离账号（含免费账号，issue #143）执行官方 `agy -p /usage`。
+- **`SSH_CONNECTION` 隔离（`agy >= 1.5`）**：`isolatedHomeEnv()` 为所有带独立 `dir` 的账号（外部租约的隔离凭据）注入 `SSH_CONNECTION="127.0.0.1 0 127.0.0.1 0"`，`agy 1.5+` 将其识别为远程 SSH 会话并直接读写各自 `dir/.gemini/antigravity-cli/antigravity-oauth-token`，三端（含 Windows）绕开全局共享钥匙串/凭据管理器。Windows 下当 `supportsSshIsolation(agyVersion)` 成立时，隔离账号免除全局凭据槽排队与 ACP 身份驱逐，且 `QuotaService.readCliUsageFamilies` 可直接为隔离账号（含免费账号，issue #143）执行官方 `agy -p /usage`。
 - **外部独立登录保护（issue #145，`respectExternalSignIn`）**：`src/domain/credentials/external-guard.ts` 追踪插件上次写入 Windows 凭据槽的指纹（`.last-installed-slot.json`）；当配置 `respectExternalSignIn: true` 且检测到用户在独立 `agy` 终端中重新登录了未识别的外部账号时，租约获取前拒绝覆盖并在租约释放后保留外部登录。锚点：`test/slice3-ssh-tier-143-145-152.test.ts`。
 
 ## 隔离账号不得回落到机器级 keyring（2026-11-23）
@@ -106,7 +106,7 @@
 - **租约环境 `env`**：只含调用方必须设置的变量，由 provider 用的同一组 helper 生成：隔离账号 `isolatedHomeEnv(dir)`（agy < 1.5 也一样，provider 对所有版本都注入它）、`proxyEnvFor(proxyUrl)`、`ensureLoopbackNoProxy`、Windows 上 `foldProxyEnvCase`、`withAgyQuietEnv` 的五个开关。**绝不包含宿主自身的 `process.env`**。
 - **`account.home`**：插件自己运行该账号时用的 HOME——隔离账号为其 `dir`，主账号为插件宿主的 `os.homedir()`（不是空串：DSH-ASA 启动器把宿主 USERPROFILE 指到自己的数据目录，主账号对话就存在那里，空串会让调用方落回它自己的默认用户目录而无法续接）。主账号的 `env` 仍不含 HOME 重定位变量，是否据 `home` 设置 HOME/USERPROFILE 由调用方决定。
 - **钉住账号**：`accountId` 或 `accountDir`（Windows 下路径大小写/尾分隔符不敏感；与主账号的 `os.homedir()` 相同的目录钉住主账号）钉住续接对话所属账号；只要求存在、启用、未 `authRequired`，**不检查冷却**。不钉住时 `SlotUnavailableError` 按 one-shot 规则结算（`markAuthRequired`，或主账号重申失败的隔离辅账号只 advance）后换下一个可选账号，同一账号不试两次。
-- **等待有界**：`waitMs` 默认与 one-shot 相同（`dispatchTimeoutMinutes × 60000`，未配置 60000），上限 1 小时；多次换号共享同一截止时间，剩余时间耗尽即 `slot_timeout`，绝不传 `0`（`0` 对槽表示无限等待）。
+- **等待有界**：`waitMs` 默认与 one-shot 相同（`dispatchTimeoutMinutes × 60000`，未配置 60000），上限 1 小时；多次派发共享同一截止时间，剩余时间耗尽即 `slot_timeout`，绝不传 `0`（`0` 对槽表示无限等待）。
 - **生命周期**（两种租约相同）：租约仅在内存；DSH 宿主重启全部丢失，客户端重新 acquire。TTL 默认 120s、夹到 15s–600s；`unref` 的清扫器每 5s 释放过期租约且**不结算**并记日志。`release` 恰好释放一次槽；`dispose` 中止排队中的取槽、释放全部租约、移除路由与发现文件。租约 id 为 128 位 `crypto.randomBytes`。
 - **发现文件**：`<pool.dir>/.link-endpoint.json`（`{url,pid,startedAt,token}`，原子写，mode `0600`；POSIX 上写后校验属主为本用户且组/其他无权限，否则删除文件并放弃发布）；卸载时仅当文件仍指向本进程 pid 与 url 才删除，另一个宿主接管后不误删。
 - **鉴权**：`token` 为每次插件启动的 256 位随机值（`newLeaseToken()`），只写在发现文件里。所有 `/lease*` 路由先用 `hasLeaseBearer()`（`timingSafeEqual`）校验 `Authorization: Bearer <token>`，不符即 `401 unauthorized`，再做来源与方法检查。理由：租约交出账号的 env（令牌目录）并预支其配额，回环地址只说明同机、不说明可信。没有端口就没有发现文件，也就没有人能租号。

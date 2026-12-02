@@ -138,7 +138,6 @@ export function resolveConfig(
     forwardSystemPrompt: asBool(get('forwardSystemPrompt')) ?? base.forwardSystemPrompt,
     auxNeutralWorkspace: asBool(get('auxNeutralWorkspace')) ?? base.auxNeutralWorkspace,
     cloakSystemPrompt: asBool(get('cloakSystemPrompt')) ?? base.cloakSystemPrompt,
-    digestMaxChars: asNum(get('digestMaxChars')) ?? base.digestMaxChars,
     contextTransferMaxChars: asNum(get('contextTransferMaxChars')) ?? base.contextTransferMaxChars,
     contextTransferMaxBytes: asNum(get('contextTransferMaxBytes')) ?? base.contextTransferMaxBytes,
     contextTransferFileAboveBytes: asNum(get('contextTransferFileAboveBytes')) ?? base.contextTransferFileAboveBytes,

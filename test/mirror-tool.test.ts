@@ -299,7 +299,7 @@ test('getGitHeadContent safely retrieves HEAD content or returns null', () => {
     if (args[0] === 'show' && args[1] === 'HEAD:src/index.ts') return 'console.log("hello")\n'
     throw new Error('not found')
   }) as never
-  const content = import('../src/host/mirror-tool.ts').then((m) => {
+  const content = import('../src/provider/mirror/git-head.ts').then((m) => {
     assert.equal(m.getGitHeadContent('/repo/src/index.ts', mockExec), 'console.log("hello")\n')
     assert.equal(m.getGitHeadContent('/repo/outside.ts', mockExec), null)
     assert.equal(m.getGitHeadContent('', mockExec), null)

@@ -26,7 +26,7 @@
 
 `agy.exe` 在距上次更新检查 ≥15 分钟时会派生 `--bg-updater` → `agy --version` 孙进程链，分配可见伪控制台产生 0.2~0.4s 闪窗（`AGY_CLI_DISABLE_AUTO_UPDATE=1` 对旧构建不完全生效）。
 
-- `preemptAgyAutoUpdate(env, now)`（`src/runtime/agy/auto-updater.ts`）在每次 `startAgyProcess()` spawn 之前刷新 `<appData>/last_check.timestamp` 与 `<appData>/updater/last_check.timestamp` 的 `mtime`，命中 `agy` 内部的 15 分钟 `skipping update (fast path)`，从源头避免派生 `--bg-updater` 且不影响用户手动执行 `agy update`。
+- `preemptAgyAutoUpdate(env, now)`（`src/host/auto-updater.ts`）在每次 `startAgyProcess()` spawn 之前刷新 `<appData>/last_check.timestamp` 与 `<appData>/updater/last_check.timestamp` 的 `mtime`，命中 `agy` 内部的 15 分钟 `skipping update (fast path)`，从源头避免派生 `--bg-updater` 且不影响用户手动执行 `agy update`。
 - `PluginConfig.suppressAgyAutoUpdate` 在 Windows 默认 `true`，其余平台默认 `false`。
 - 启动探测延迟执行并串行化，不在插件加载瞬间阻塞或并发拉起多份 `agy` 进程。
 
@@ -58,7 +58,7 @@ agy 在等待自己派发的工作时会打印 `root agent idle; waiting for N b
 - **两种措辞都要解析**：`waiting for N background task(s)` 与 `waiting up to <duration> for N background task(s)`（agy 两种都会输出）。只匹配前者会让后者返回 `null`、从而在正数计数下仍然武装收割器（PR #147）。
 - **被收割的轮次必须留下可消费的收尾**：SIGTERM 时 agy 可能刷出 `{ ok: false, response: '' }` 空结果。判据是 `hasConsumableResult`（`ok` 或非空 `response`），不是裸 `hasResult`——否则恢复逻辑被跳过、而 `EventMapper` 又忽略空结果，最终仍是 `INVALID_OUTPUT`。
 - **死续接不得被重放**：settled recording 在续接点之后既无可消费 result、也无可切割工具步骤时，每次重试都会重驱同一份 recording（毫秒级失败直到耗尽）。`hasFinishableEventFrom(from, cutOnTool)` 让适配器遗忘它并新起尝试；注意判据必须包含**工具步骤**维度，只看 result 会把「工具步骤中途被切断」误判为死 recording 并重跑已完成的工作。
-- **进程级死亡必须复活，不能重放**：settled recording 若以 `PROCESS_EXIT` / `TIMEOUT` / `INVALID_OUTPUT` 收尾（`isRevivableFailure`），其 recording 已随进程一起失效——重驱它只会在 8~200ms 内原样抛回同一条错误，DSH 的重试预算被空转耗尽（实测 2026-11-23：5 次重试耗时 8/10/8/8/193ms）。适配器必须 `runs.forget()` 并重新组装一次尝试（新 `agy acp`），由外层 `dsh-llm-retry` 的有界重试兜底。账号级错误（`RATE_LIMIT`/`ELIGIBILITY`/`NETWORK`/`OVERLOADED`/`AUTH`）仍走 `claimFailover` 换号路径，不得并入这一类，否则单进程崩溃会误触发换号（锚点：`test/idle-grace-empty-result-and-dead-continuation.test.ts`）。
+- **进程级死亡必须复活，不能重放**：settled recording 若以 `PROCESS_EXIT` / `TIMEOUT` / `INVALID_OUTPUT` 收尾（`isRevivableFailure`），其 recording 已随进程一起失效——重驱它只会在 8~200ms 内原样抛回同一条错误，DSH 的重试预算被空转耗尽（实测 2026-11-23：5 次重试耗时 8/10/8/8/193ms）。适配器必须 `runs.forget()` 并重新组装一次尝试（新 `agy acp`），由外层 `dsh-llm-retry` 的有界重试兜底。账号级错误（`RATE_LIMIT`/`ELIGIBILITY`/`NETWORK`/`OVERLOADED`/`AUTH`）仍走 `claimFailover` 预算路径（单账号下预算为 0，只允许 DSH 自己的重试），不得并入这一类，否则单进程崩溃会误触发换号（锚点：`test/idle-grace-empty-result-and-dead-continuation.test.ts`）。
 - **豁免必须撑过「等待前的状态回复」**（#148）：agy 要求模型在转后台后先发一句 text/thinking，之后才打印 idle 行。因此 `text`/`thinking` 只能恢复正常空闲**预算**，不得取消「后台等待」豁免；`state === 'RUNNING'` 对 `schedule` 类确定性等待意味着「仍在等」，需登记到终态。
 - **`run_command` 不得整体豁免**（#119/#124）：它同样用于守护进程（dev server、watcher），回收它们正是 #119 的目的。后台构建靠 agy 自报的 `N > 0` 保护即可——**用协议信号，而不是给工具开后门**。
 - 锚点：`test/issue148-background-wait.test.ts`、`test/issue124-125-regressions.test.ts`、`test/issue144-idle-grace.test.ts`（默认值/配置/环境变量/0 语义/工具挂起/正数不收割/up-to 措辞）、`test/background-task-hang.test.ts`（0 计数仍收割）、`test/idle-grace-empty-result-and-dead-continuation.test.ts`（空结果恢复 + 死续接遗忘）。
@@ -86,7 +86,7 @@ agy 在等待自己派发的工作时会打印 `root agent idle; waiting for N b
     - **尾部摘要与系统提示保序**：`buildPromptPlan()` 通过 `extractLeadingAgySlash` / `formatWithLeadingAgySlash` 将首行单段 `/command` 固定在字符索引 0（`System instructions:` 与摘要置后），防止 `wrapLiveRequest` 或前置指令吞掉 `agy` 斜杠展开；历史摘要仍由 `defuseQuotedSlashCommands`（含 `/swarm`、`/btw`、`/fork`）中和引用命令。
     - **元操作隔离**：`/acompact`、`/afork`、`/alearn` 复用 `slash-bridge.ts` 保持轻量化执行与绑定/文件管理，不污染主聊天历史；客户端 `src/client/slash-commands.ts` 抑制空白直通结果卡片并保留正文与错误回显。
   - **活跃期后台配额刷新让路**：`AccountQuotaRefresher`（`src/features/quota/freshness.ts`）通过 `isBusy: () => adapter.activeRunCount() > 0` 感知前台会话忙闲；回合进行中触发 `onAccountUsed` 时延迟重试（默认 5s，使用 `.unref()` 定时器），避免与交互轮次争抢 `agy -p /usage` 子进程与凭据槽。
-  - **Windows 凭据槽安全**：在 Windows 下切号时，`AcpSessionPool.acquireProcess()` 会主动 `evictOtherAccounts()` 关闭旧账号常驻进程，避免并发凭据槽冲突。
+  - **Windows 凭据槽安全**：在 Windows 下身份变化（重新登录为另一个账号）时，`AcpSessionPool.acquireProcess()` 会主动 `evictOtherAccounts()` 关闭旧身份常驻进程，避免并发凭据槽冲突。
   - **ACP 轮内超时对齐**：`AcpProcess.prompt()` 同样遵循 `timeoutMs` 空闲看门狗、工具进行中切换至 `longToolIdleMs`、`maxTurnMs` 硬上限以及 `AbortSignal` 触发 `session/cancel`。
   - **正在跑的轮次绝不算空闲**：`AcpProcess.isBusy`（任一 `session/prompt` 仍在 `pending`）为真时，`evictIdle()` 与容量淘汰（`pickCapacityVictim()`）都必须跳过它，并把 `lastUsedAt` 重新盖成 now；同时 `handleLine()` 在**每一帧**入站消息上刷新 `lastUsedAt`。原因（第 4 节同源实况）：镜像工具模式下整轮只发 1 次 `session/prompt`，其后只有流式 `session/update`，旧的「只在实际发出 RPC 时更新」让一个跑了 15 分钟的活轮次看起来完全空闲，被 `closeGracefully` → `killTree` 杀掉（`agy acp exited (code=1, signal=null)`）。池在满容量且全部进程都在轮内时**宁可控额超配一个新进程，也不杀活轮次**。
   - 锚点：`test/acp-busy-idle-guard.test.ts`（`isBusy` 生命周期、入站帧刷新、`evictIdle`/容量淘汰豁免）。
@@ -96,7 +96,7 @@ agy 在等待自己派发的工作时会打印 `root agent idle; waiting for N b
 - **CLI 参数透传（`src/provider/attempt.ts`, `src/host/oneshot.ts`）**：
   - 支持结构化透传 `--agent`（`agent` / `agyAgent`）、`--settings`（`agySettings`）、`--json-schema`（`agyJsonSchema` / `schemaArgs()` 自动写临时 schema 并清理）与 `--sandbox`。
 - **跨回合后台唤醒（`src/features/background/watcher.ts`, `BackgroundWakeWatcher`）**：
-  - **opt-in**：`backgroundWakeup` 默认 `false`；未显式开启（设置页「跨回合后台自动唤醒」/ `/agy config wakeup on` / `DSH_AGY_BACKGROUND_WAKEUP=1`）时下列保留与唤醒逻辑一律不启动。ACP 常驻进程的回合后保留（`retainSession` / `attachAcpWatch`）同样受这一个开关控制，`transport` 只决定走哪条通道，两者不互相隐式启用。
+  - **opt-in**：`backgroundWakeup` 默认 `false`；未显式开启（设置页「跨回合后台自动唤醒」/ `/agy wakeup on` / `DSH_AGY_BACKGROUND_WAKEUP=1`）时下列保留与唤醒逻辑一律不启动。ACP 常驻进程的回合后保留（`retainSession` / `attachAcpWatch`）同样受这一个开关控制，`transport` 只决定走哪条通道，两者不互相隐式启用。
   - 当回合结束前触发过一次性 `schedule`（`DurationSeconds > 0` 且未在同回合内完成）、存在 `RUNNING` 后台工具/`SUBAGENT_STATE_ALIVE` 子代理或 ACP 后台会话时，宿主按 `backgroundWakeupTtlMinutes` / `backgroundWakeupMaxPerSession` 保留计时器与 `.system_generated/` + ACP 会话监听，并在不归档、无活跃 `liveRun`、`agent.status !== 'running'` 且无重复入队 notice 时通过 `sessionController.resolveAgent` + `agent.followup(createUserMessage({ source: { kind: 'plugin:agy-link', form: 'notice', summary } }))` 唤醒 DSH 会话；`AcpSessionPool.evictIdle()` 对受保留的后台 ACP 会话豁免空闲超时驱逐。唤醒通知的来源必须使用生产者自有 kind（`src/common/agy-link-source.ts` 的 `plugin:agy-link`）；会话格式 v4 会拒绝已退役的 `{ kind: 'plugin', plugin: 'agy-link' }` 包装并在落盘前丢弃整批消息。
 - **锚点**：`test/acp.test.ts`、`test/acp-kill-tree.test.ts`（忽略 SIGTERM 的子进程+孙进程必须真死）、`test/acp-strays.test.ts`（命令形态/直系筛选/杀序）、`test/acp-pool-strays.test.ts`（status 只观察、evictIdle 才杀、draining 不误杀）、`test/mcp-ready-disposal.test.ts`、`test/http-contract.test.ts`、`test/background-followup-wakeup.test.ts`。
 

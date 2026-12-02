@@ -28,7 +28,7 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `defaultEffort` | `DSH_AGY_DEFAULT_EFFORT` | `high` | Initial thinking effort; the menu offers exactly the levels the live catalog advertises (`low`/`medium`/`high`/`xhigh`/`max`) plus `auto`. |
 | `hiddenModels` | `DSH_AGY_HIDDEN_MODELS` | `[]` | Slugs hidden from the picker (comma separated); applied after `selectedModels`, so it wins. |
 | `selectedModels` | `DSH_AGY_SELECTED_MODELS` | `[]` | Allow-list of slugs in the picker (comma separated; empty = all). Written by the Settings tick-list; a deselected model still resolves for sessions already using it. |
-| `fallbackModels` | `—` | agy 1.5.7 lineup: Gemini 4 Argon, Gemini 4 Hydrogen, Orchestrator (Argon), Gemini 3.8 Flash, Claude Opus 5.5, Claude Sonnet 5.5, GPT-OSS 120B (Medium) | Catalog shown before `agy models` succeeds (signed out or offline); mirrors `agy models` exactly, no retired entries |
+| `fallbackModels` | `—` | agy 1.5.18 lineup: Gemini 4 Carbon, Gemini 4 Neon, Gemini 4 Hydrogen, Gemini 4 Argon, Gemini 3.8 Flash, Gemini 3.7 Flash, Gemini 3.6 Flash, Gemini 3.1 Pro, Claude Opus 5.5, Claude Sonnet 5.5, Orchestrator | Catalog shown before `agy models` succeeds (signed out or offline); mirrors `agy models` exactly, no retired entries |
 | `autoFallbackModel` | `DSH_AGY_AUTO_FALLBACK_MODEL` | `false` | Retry on a fallback model when the selected one cannot run |
 | `modelsCacheTtlMs` | `—` | `300000` | Model catalog cache lifetime |
 
@@ -40,7 +40,7 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `maxTurnMinutes` | `DSH_AGY_MAX_TURN_MINUTES` | `0` | Hard wall-clock cap per turn (0 = unlimited); bounds a self-driving turn that never goes idle |
 | `longToolIdleMinutes` | `DSH_AGY_LONG_TOOL_IDLE_MINUTES` | `240` | Idle budget while a tool step is open; `0` keeps `timeoutMs` so wedged tools fail fast |
 | `idleGraceMinutes` | `DSH_AGY_IDLE_GRACE_MINUTES` | `10` | Grace before the idle-background reaper kills the agy tree; `0` disables it (watchdog and `maxTurnMinutes` still bound the turn). |
-| `reapOrphanMcp` | `DSH_AGY_REAP_ORPHAN_MCP` | `true` | Reap MCP servers orphaned by short-lived agy probes (`models`/`/usage`/`--version` fork servers agy doesn't kill on exit). Only parent-dead, >5-min-old processes are killed; runs in the deferred maintenance pass. |
+| `reapOrphanMcp` | `—` | `true` | Reap MCP servers orphaned by short-lived agy probes (`models`/`/usage`/`--version` fork servers agy doesn't kill on exit). Only parent-dead, >5-min-old processes are killed; runs in the deferred maintenance pass. |
 | `backgroundWakeup` | `DSH_AGY_BACKGROUND_WAKEUP` | `false` | Opt-in. Wake idle sessions across turns when a `schedule` timer expires, a detached task/subagent finishes, or an ACP session emits a background completion. Enable via Settings or `DSH_AGY_BACKGROUND_WAKEUP=1`. |
 | `backgroundWakeupTtlMinutes` | `DSH_AGY_BACKGROUND_WAKEUP_TTL_MINUTES` | `30` | Max window (minutes, 1–240) to keep post-turn background watches and one-shot `schedule` timers alive |
 | `backgroundWakeupMaxPerSession` | `DSH_AGY_BACKGROUND_WAKEUP_MAX_PER_SESSION` | `12` | Max automatic background wakeups per session between human turns (1–100) |
@@ -57,7 +57,6 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `contextWindowDefault` | `DSH_AGY_CONTEXT_WINDOW` | `1048576` | Context window advertised when agy does not report one |
 | `maxTokensDefault` | `DSH_AGY_MAX_TOKENS` | `65536` | Max output tokens advertised when agy does not report one |
 | `forwardSystemPrompt` | `—` | `false` | Forward the current DSH system prompt and latest producer snapshots to agy on each chat turn, including resumed sessions |
-| `digestMaxChars` | `—` | `8000` | Budget for the history digest sent each turn |
 | `contextTransferMaxChars` | `—` | `660000` | Character cap for the transferred context block |
 | `contextTransferMaxBytes` | `—` | `150000` | Byte cap for the transferred context block |
 | `contextTransferFileAboveBytes` | `—` | `150000` | Files larger than this are elided in the context block |

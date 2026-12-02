@@ -6,40 +6,40 @@
 
 | 概念 | 定义 | 代码锚点 |
 | --- | --- | --- |
-| **Account（账号）** | 一个 Antigravity 登录身份。`Primary` 使用系统 HOME；`Isolated` 拥有独立 HOME 与独立 token。 | `ManagedAccount`（`common/pool-types.ts`） |
-| **Account Pool（账号池）** | 本机可轮换的账号集合 + 每族 active 指针 + 冷却/配额快照；持久化在 `pool.json`。 | `AccountPoolManager`（`host/pool.ts`） |
+| **Account（账号）** | 本机驱动的**唯一** Antigravity 登录身份（系统 `agy` 登录态）。历史 `pool.json` 若含多个账号，加载时收敛为 `primaryAccountId` 指向的那一个。 | `ManagedAccount`（`common/pool-types.ts`）、`getPrimaryAccount()` |
+| **Account Pool（账号池）** | 主账号的状态容器：`account` 行 + 每族冷却/配额快照，持久化在 `pool.json`。不再有轮换、每族 active 指针或优先级排序。 | `AccountPoolManager`（`host/pool.ts`） |
 | **Credential Slot（凭据槽）** | 同一时刻只允许一个 agy 进程占用的系统凭据/钥匙串资源；跨会话串行化。 | `acquireSlotLease` / `credentialSlotMutex` |
 | **Session Binding（会话绑定）** | DSH 会话 ↔ agy conversation 的映射，决定 `session/resume` 还是重建。 | `SessionStore`、`binding.conversationId` |
 | **Run / Attempt** | 一次 DSH 模型调用对应的一次 agy 运行；ACP 与 CLI 是两种 transport。 | `AttemptInput`、`runAcpAttempt`、`runAgyAttempt` |
-| **Aux Call（辅助调用）** | 标题/压缩/翻译等非用户主对话调用，使用中立工作区以稳定缓存。 | `auxNeutralWorkspace`、`call-context.ts` |
+| **Aux Call（辅助调用）** | 标题/压缩等非用户主对话调用，使用中立工作区以稳定缓存。 | `auxNeutralWorkspace`、`call-context.ts` |
 
 ## 2. 配额与可用性（本项目的核心模型）
 
 | 概念 | 定义 | 代码锚点 |
 | --- | --- | --- |
-| **Model Family（配额族）** | 账号级配额组：`google` / `argon` / `anthropic` / `openai`。存在独立 `quotas.argon` 或 `google.description` 未列名 Argon 时二者账本独立（缺行=未知，绝不借用 Gemini 数字）；当且仅当 `argonSharesGoogleGroup(acc)` 为真（无 `quotas.argon` 且 `quotas.google.description` 显式列名 Argon，如 `agy 1.5.15+` 付费共享组）时，`google` ↔ `argon` 共享同一物理配额桶、冷却与同账号指针。 | `ModelFamily`、`effectiveFamilyQuota()`、`argonSharesGoogleGroup()` |
+| **Model Family（配额族）** | 账号级配额组：`google` / `argon` / `anthropic` / `openai`。存在独立 `quotas.argon` 或 `google.description` 未列名 Argon 时二者账本独立（缺行=未知，绝不借用 Gemini 数字）；当且仅当 `argonSharesGoogleGroup(acc)` 为真（无 `quotas.argon` 且 `quotas.google.description` 显式列名 Argon，如 `agy 1.5.15+` 付费共享组）时，`google` ↔ `argon` 共享同一物理配额桶与冷却。 | `ModelFamily`、`effectiveFamilyQuota()`、`argonSharesGoogleGroup()` |
 | **Model Bucket（模型桶）** | 族内的 per-model 配额桶，例如图片模型 `gemini-3.1-flash-image`。Google 本来就按 model 计量，family 只是聚合。 | `FamilyQuotaInfo.models[]` |
 | **Quota Snapshot（配额快照）** | 某族某时刻的 `remainingFraction` / `weeklyFraction` / reset / `models[]` / `updatedAt`。 | `FamilyQuotaInfo` |
 | **Family Cooldown（族级冷却）** | 账号级硬拒绝（如 `Individual quota reached`）导致**整个族**暂不可用。 | `cooldowns[family]` |
 | **Model Cooldown（模型级暂停）** | 单个桶的 429（如 `on this model`、`generate_image`）只暂停**该模型**，族与其他模型照常。 | `modelCooldowns[baseSlug]`、`recordModelFailure` |
-| **Quota Bench（主动让路）** | 剩余量过低时**主动**退出轮换：5h ≤10% 或周 ≤5%，到 reset 自动恢复；可被用户「清除冷却」覆盖。 | `LOW_QUOTA_5H`、`isQuotaBenched` |
-| **Eligibility（资格）** | 一个账号能否服务「某族 + 某模型」：`disabled` / `auth` / `model-unsupported` / `cooldown` / `model-cooldown` / `quota`。 | `explainIneligibility()` |
+| **Quota Bench（主动让路）** | 剩余量过低时**主动**不派发该族请求：5h ≤10% 或周 ≤5%，到 reset 自动恢复；可被用户「清除冷却」覆盖。 | `LOW_QUOTA_5H`、`isQuotaBenched` |
+| **Eligibility（资格）** | 主账号能否服务「某族 + 某模型」：`disabled` / `auth` / `model-unsupported` / `cooldown` / `model-cooldown` / `quota`。 | `explainIneligibility()` |
 | **Quota Model（第二配额维度）** | 生图请求同时受「驱动聊天模型」与「图片模型桶」约束；`quotaModel` 就是后者。 | `quotaModel`、`isModelQuotaClear()` |
-| **Sticky Pointer（粘性指针）** | 每族当前使用的账号；正常聊天尽量粘住，只有不可用才前进。 | `activeAccountIds[family]`、`lastActiveAccountId` |
-| **Session Binding（会话绑定）** | 某个 DSH 会话在某族上实际跑过的账号（`store` 的 `<sessionKey>:<accountId>`）。**仍可用时压过族粘性指针**：会话不应在对话中途悄悄换号。 | `stickyAccount()` |
-| **Quota Hops（换号预算）** | 一次请求内允许因配额再试的账号数上限（`min(启用账号数-1,16)`）。 | `poolQuotaHops` |
-| **Failover（失败接管）** | 冷却/暂停当前账号并切到下一个可用账号；TOS 终态**永不**跨账号。 | `quota-failover.ts` |
+| **Session Binding（会话绑定）** | 某个 DSH 会话已落到主账号并记住其 agy conversation；仍可用时继续复用。`stickyAccount()` 现在只回答「主账号此刻还能不能服务该族/模型」，会话键不再参与选择；不可用时按失败分类等待重置或报错，**没有下一个账号可换**。 | `stickyAccount()` |
+| **Retry Budget（重试预算）** | 一次请求内允许的重试次数（网络类），由 `providerRetryPolicyFor()` 依账号容量算出。 | `providerRetryPolicyFor()`、`retry-policy.ts` |
+| **Failover（失败接管）** | 冷却/暂停当前模型族并等待可重置的配额；没有跨账号切换。`TOS_VIOLATION` 是终态，永不重试。 | `quota-failover.ts`、`poolResetWaitMs` |
 
 ### 调度不变量（任何改动都不得破坏）
 
 1. **族冷却 ⇒ 全族不可用；模型冷却 ⇒ 仅该模型不可用。** 模型级 429 禁止写族冷却。
-2. **生图不得移动粘性指针**：图片桶耗尽只影响图片，不能打断并行的聊天回合。
-3. **Argon 与 Gemini 账本规则**：当账号存在独立 `quotas.argon` 或 `google.description` 未列名 Argon 时，二者账本/冷却/指针完全独立（缺行是「未知」，绝不借用）；当且仅当 `argonSharesGoogleGroup(acc)` 为真（`agy 1.5.15+` 折叠共享组）时，`google` ↔ `argon` 双向共享配额门控、冷却（`effectiveFamilyCooldown`）、倒计时、活跃指针与会话粘性（`sharedArgonPeerFamily`），确保 Orchestrator (Argon) 规划、执行与内部子代理同账号运行并在任一侧 429/切号时同步切换。
-4. **`TOS_VIOLATION` 永不跨账号重试**，避免连坐封号。
-5. **无可用账号时必须显式报错**，严禁 `account = undefined` 回落系统主账号。
+2. **生图失败不得打断文本**：图片桶耗尽只影响图片，不能冷却聊天族或终止并行的文本回合。
+3. **Argon 与 Gemini 账本规则**：当账号存在独立 `quotas.argon` 或 `google.description` 未列名 Argon 时，二者账本/冷却完全独立（缺行是「未知」，绝不借用）；当且仅当 `argonSharesGoogleGroup(acc)` 为真（`agy 1.5.15+` 折叠共享组）时，`google` ↔ `argon` 双向共享配额门控、冷却（`effectiveFamilyCooldown`）与倒计时（`sharedArgonPeerFamily`），确保 Orchestrator (Argon) 规划、执行与内部子代理在同一账本上被一起冷却。
+4. **`TOS_VIOLATION` 永不重试**，避免连坐封号。
+5. **无可用账号时必须显式报错**，严禁 `account = undefined`，更不得回落到别的登录身份。
 6. **启动迁移**清掉历史遗留的「模型级 429 写出的族冷却」。
 7. **用户「清除冷却」** = 清该族冷却 + 该账号全部模型桶（`quotaGateClearedAt` 仅用于主动让路）。
-8. **会话绑定先于平台策略**：`selectSessionAccount()` 在所有平台都先走 `stickyAccount()`；Windows 的「同账号打包」（`parallelSameAccount`）只用于**没有可用绑定**的新会话，用来让并发回合共用一个凭据槽。绑定账号被烧掉/冷却后才落到 `selectAccount()`（该族账本正常前进）。
+8. **同账号并行**：`parallelSameAccount`（默认开）让并发会话在凭据槽已持有该账号时走快路径直接开跑；关掉后同一时刻只允许 1 个 agy 进程。
+9. **配额耗尽先等重置**：唯一账号被烧空时，`selectSessionAccount()` 最多等 `poolResetWaitMs`（默认 15 分钟）等下一次重置，等待期间向会话流式提示；超出上限或辅助调用则立即以真实状态失败。
 
 ## 3. 传输与上下文
 
@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | 文本/工具 | `AgyAdapter` | 文件、命令、搜索、浏览器、子代理等由 agy 内部工具执行并镜像为 `agy_tool` 卡片 |
 | 子代理/后台 | `SubagentTracker`、`backgroundWakeup` | transcript tail、看门狗保活 |
-| 账号管理 | `/agy ...`、`/plugins/agy-link/*`、账号池面板 | 登录、启停、当前账号、配额同步、清除冷却 |
+| 账号管理 | `/agy auth`、`/plugins/agy-link/account/*`、账号面板 | 登录、别名、代理、配额同步、清除冷却 |
 
 ## 5. 概念 → UI
 
@@ -65,7 +65,6 @@
 | 账号卡片「冷却中」 | `isFamilyCooling()` = 族冷却 ∪ 主动让路 |
 | 账号卡片「单模型暂停: … → HH:MM」 | `modelCooldowns`（图片桶等） |
 | 族条下的「图片额度」行 | `quotas[family].models[]` 中 image 桶的剩余与 reset |
-| 「设为当前」 | `activeAccountIds[family]` 指针 |
 | 「清除冷却」 | 族冷却 + 模型桶 + 主动让路覆盖 |
 
 ## 6. 文档索引

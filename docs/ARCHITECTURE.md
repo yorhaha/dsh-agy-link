@@ -1,7 +1,7 @@
 # Architecture
 
 `dsh-agy-link` is a **modular monolith**: one npm package, one host entry, one
-client bundle and one CLI, with a one-way dependency rule.
+client bundle and one `/agy` command surface, with a one-way dependency rule.
 
 ## Layers
 
@@ -11,7 +11,8 @@ common/      pure types, protocol extensions, config schema, errors
 domain/      pure business rules (quota bucket math, account paths/eligibility,
              model-catalog folding/merging in domain/models/)
   ↑
-runtime/     process and platform I/O (agy runner/parser/mapper, proxy/env)
+runtime/     process and platform I/O (agy binary resolution, spawn, console
+             codec, keychain, settings sync, conversation DB), proxy/env
   ↑
 provider/    the LlmAdapter pipeline (call context, purpose policy, prompt,
              account selection, failure classification, attempt/finalize)
@@ -38,7 +39,7 @@ resolveCallContext  (purpose, permission, session, workspace, tool mode)
   -> purposePolicy  (aux / tools / binding / effort as data)
   -> selectSessionAccount (sticky affinity, cross-family fallback, diagnostics)
   -> buildPromptPlan (trailing messages, binding, digest, image staging, text)
-  -> runAttempt (spawn agy, parse NDJSON, map StreamChunks)
+  -> runAgyAttempt (spawn agy, parse NDJSON, map StreamChunks)
   -> classifyFailure (pure: code/message/retryability)
   -> finalize (pool success/failure/rotation, binding persistence, usage)
 ```
@@ -49,7 +50,7 @@ effort-refusal replay. `prepareCall()` binds model metadata for newer hosts.
 ## HTTP surface
 
 HTTP routes are registered by `transport/http/router.ts` from a handful of
-modules (`status`, `session-view`, `pool`, `auth`, `config`, `media`, `embed`,
+modules (`status`, `session-view`, `account`, `auth`, `config`, `media`, `embed`,
 `lease`). Route paths, methods and JSON shapes are covered by
 `test/http-contract.test.ts`.
 

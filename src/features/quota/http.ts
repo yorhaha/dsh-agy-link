@@ -9,14 +9,12 @@ import type {
   UserQuotaResponse,
 } from '../../domain/quota/parse.ts'
 import { agyFetch } from '../../host/net.ts'
-import { AGY_ENDPOINTS, fetchUserInfo as fetchOAuthUserInfo, OAUTH_USERINFO_URL } from '../../host/oauth.ts'
+import { AGY_ENDPOINTS, fetchUserInfo as fetchOAuthUserInfo } from '../../host/oauth.ts'
 import {
   endpointHealthKey,
   orderEndpointsByHealth,
   type EndpointHealthLike,
 } from './endpoint-health.ts'
-
-export { OAUTH_USERINFO_URL }
 
 /**
  * Why a quota summary fetch produced nothing. The console needs the difference:

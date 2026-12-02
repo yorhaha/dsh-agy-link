@@ -170,7 +170,6 @@ test('A→B→A foreign catch-up uses full contextTransfer budget (no 8K truncat
     })
     const cfg: PluginConfig = {
       ...defaultConfig(),
-      digestMaxChars: 500, // legacy small cap — must no longer clip foreign catch-up
       contextTransferMaxChars: 660_000,
       contextTransferFileAboveBytes: 150_000,
     }

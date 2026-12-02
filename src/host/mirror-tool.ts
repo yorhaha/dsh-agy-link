@@ -18,20 +18,13 @@
 //   brief.ts       short human step previews
 //   present.ts     native call/result card projection
 //   definition.ts  tool definition + degraded-recording notice
-// The exports and signatures below are unchanged.
+// Only the forwarders that still have consumers are re-exported here.
 export {
   MIRROR_TOOL_NAME,
   WRAPPER_TOOL_NAME,
 } from '../provider/mirror/names.ts'
-export { getGitHeadContent, getGitHeadContentAsync } from '../provider/mirror/git-head.ts'
 export { buildMirrorRunCode, parseMirrorInvocation } from '../provider/mirror/runcode.ts'
 export { toolStepBrief } from '../provider/mirror/brief.ts'
-export {
-  cleanResultText,
-  cleanString,
-  parseInnerArgs,
-  unwrapMcpTool,
-  type UnwrappedToolCall,
-} from '../provider/mirror/args.ts'
+export { unwrapMcpTool } from '../provider/mirror/args.ts'
 export { presentMirrorCall, presentMirrorResult } from '../provider/mirror/present.ts'
-export { defineAgyMirrorTool, recordingUnavailable } from '../provider/mirror/definition.ts'
+export { defineAgyMirrorTool } from '../provider/mirror/definition.ts'

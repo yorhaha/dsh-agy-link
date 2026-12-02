@@ -1,17 +1,16 @@
-// The plan badge has exactly one honest Ultra source: the user.
+// The plan badge prefers an explicit pin over inference.
 //
 // Quota data cannot separate Pro from Ultra (agy 1.5.15 lists Argon inside the
 // shared Gemini group for every paid plan, exposes no tier field, and the
 // Antigravity licence service is not reachable from the plugin). Inference
-// therefore reports the conservative `pro`, and the stored planTierOverride is
-// the pin that lets a genuinely different plan show correctly — including
-// across the hourly quota refresh that would otherwise re-infer `pro`.
+// therefore reports the conservative `pro`. The pin (`planTierOverride` in
+// `pool.json`) is honoured ahead of inference so an account pinned by an
+// earlier release keeps showing its real plan across the hourly quota refresh.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { resolveAccountPlanTier } from '../src/common/plan-tier.ts'
-import type { AccountPoolData, ManagedAccount } from '../src/common/pool-types.ts'
-import { PoolAdmin } from '../src/domain/accounts/admin.ts'
+import type { ManagedAccount } from '../src/common/pool-types.ts'
 
 const paidShape = {
   google: { remainingFraction: 0.9, weeklyFraction: 0.8, description: 'Models within this group: Gemini 4 Neon, Gemini 4 Argon' },
@@ -30,26 +29,4 @@ test('a pinned tier outranks the inference, in both directions', () => {
   assert.equal(resolveAccountPlanTier(acc({ quotas: freeShape, planTierOverride: 'enterprise' })), 'enterprise')
   assert.equal(resolveAccountPlanTier(acc({ planTierOverride: 'unknown' })), 'pro', 'unknown is not a pin')
   assert.equal(resolveAccountPlanTier(acc({ quotas: freeShape })), 'free', 'no pin: inference still decides')
-})
-
-function adminWith(account: ManagedAccount): { admin: PoolAdmin; persisted: () => number } {
-  let persists = 0
-  const data: AccountPoolData = { version: 1, defaultCooldownMs: 900000, maxCooldownMs: 3600000, accounts: [account] }
-  const admin = new PoolAdmin({
-    authStrikes: new Map<string, number>(),
-    getData: () => data,
-    persist: () => { persists += 1 },
-  })
-  return { admin, persisted: () => persists }
-}
-
-test('the override persists on the account and can be cleared', () => {
-  const account = acc()
-  const { admin, persisted } = adminWith(account)
-  assert.equal(admin.setPlanTierOverride('a1', 'ultra'), true)
-  assert.equal(account.planTierOverride, 'ultra')
-  assert.equal(persisted(), 1, 'the pool is written through')
-  assert.equal(admin.setPlanTierOverride('a1', undefined), true)
-  assert.equal(account.planTierOverride, undefined)
-  assert.equal(admin.setPlanTierOverride('missing', 'ultra'), false)
 })

@@ -272,7 +272,7 @@ export function reinstallCredential(
   )
 }
 
-// ---- frozen public surface (moved implementations) ------------------------
+// ---- forwarded surface (moved implementations that still have consumers) ---
 
 export {
   AsyncMutex,
@@ -286,31 +286,24 @@ export {
 export {
   acquireCrossProcessSlotLock,
   isProcessAlive,
-  SLOT_LOCK_NAME,
-  SLOT_LOCK_STALE_MS,
   slotLockFilePath,
-  type SlotLockData,
 } from '../domain/credentials/lock.ts'
 export {
   accountTokenFilePath,
   credentialFingerprint,
   findDuplicateCredentialIdentities,
   parseCredentialDoc,
-  primaryStorePath,
   sameCredentialGrant,
-  type CredentialDoc,
-  type DuplicateIdentityReport,
   type PrimaryCredential,
 } from '../domain/credentials/docs.ts'
-export { type CredentialPlatform, type SlotIo } from '../domain/credentials/platform.ts'
+export { type SlotIo } from '../domain/credentials/platform.ts'
 export { type SlotLease } from '../domain/credentials/lease.ts'
 export {
   armSlotHandoff,
-  SLOT_HANDOFF_TIMEOUT_MS,
   type SlotHandoff,
 } from '../domain/credentials/handoff.ts'
 export {
   fastPathRunCount,
   isSlotSwitchPending,
 } from '../domain/credentials/slot.ts'
-export { slotGuardStats, type PrimaryRecoveryResult } from '../domain/credentials/guards.ts'
+export { type PrimaryRecoveryResult } from '../domain/credentials/guards.ts'

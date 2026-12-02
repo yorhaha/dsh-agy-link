@@ -9,7 +9,7 @@
 //   env.ts       isolated HOME / proxy / quiet env
 //   keychain.ts  macOS isolated keychains, terminal launcher
 //   process.ts   spawn, stdin, watchdog, kill tree, outcome
-// The exports and signatures below are unchanged.
+// Only the forwarders that still have consumers are re-exported here.
 import { execFile } from 'node:child_process'
 import { ensureIsolatedKeychain } from '../runtime/agy/keychain.ts'
 
@@ -18,8 +18,6 @@ export {
   decodeConsoleLine,
 } from '../runtime/agy/console.ts'
 export {
-  agyBinCandidates,
-  agyBinDiagnostics,
   binCandidates,
   compareVersions,
   isCmdShim,
@@ -27,7 +25,6 @@ export {
   parseVersion,
   resolveAgyBin,
   windowsQuote,
-  type AgyBinDiagnostics,
 } from '../runtime/agy/bin.ts'
 export {
   isolatedHomeEnv,
@@ -48,7 +45,6 @@ export {
   shouldUsePromptStdin,
   startAgyProcess,
   stripNulBytes,
-  type RunOptions,
   type RunOutcome,
   type RunningProcess,
 } from '../runtime/agy/process.ts'

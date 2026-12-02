@@ -64,17 +64,6 @@ export class PoolAdmin {
     return true
   }
 
-  setPlanTierOverride(id: string, tier: AccountPlanTier | undefined): boolean {
-    const acc = this.account(id)
-    if (!acc) return false
-    const next = tier === 'unknown' ? undefined : tier
-    if (acc.planTierOverride === next) return true
-    if (next === undefined) delete acc.planTierOverride
-    else acc.planTierOverride = next
-    this.deps.persist()
-    return true
-  }
-
   markAuthRequired(id: string, reason?: string): void {
     this.authFlags.mark(id, reason)
   }

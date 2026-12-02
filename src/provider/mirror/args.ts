@@ -3,6 +3,11 @@
 // MOVED VERBATIM from src/host/mirror-tool.ts (Phase 5h). agy serializes some
 // tool args as a JSON string and MCP tools arrive wrapped; every helper here
 // normalizes those shapes for the cards and the executor.
+//
+// The payload normalizers themselves live in `common/tool-args.ts` because the
+// browser renders the same recorded payloads into cards.
+import { cleanString, parseInnerArgs } from '../../common/tool-args.ts'
+
 export interface UnwrappedToolCall {
   tool: string
   input: Record<string, unknown>
@@ -19,41 +24,6 @@ export function toolInput(args: { input?: unknown }): Record<string, unknown> {
     try {
       const parsed = JSON.parse(raw)
       return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : { value: parsed }
-    } catch {
-      return { value: raw }
-    }
-  }
-  return { value: raw }
-}
-
-export function cleanString(val: unknown): string {
-  if (typeof val !== 'string') return ''
-  let s = val.trim()
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    s = s.slice(1, -1).trim()
-  }
-  return s
-}
-
-export function parseInnerArgs(raw: unknown): Record<string, unknown> {
-  if (raw === undefined || raw === null) return {}
-  if (typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, unknown>
-  if (typeof raw === 'string') {
-    let s = raw.trim()
-    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-      try {
-        const unquoted = JSON.parse(s) as unknown
-        if (typeof unquoted === 'string') s = unquoted.trim()
-      } catch {
-        // ignore
-      }
-    }
-    try {
-      const parsed = JSON.parse(s) as unknown
-      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>
-      }
-      return { value: parsed }
     } catch {
       return { value: raw }
     }
@@ -99,28 +69,6 @@ export function unwrapMcpTool(toolName: string, rawArgs: unknown): UnwrappedTool
   }
 
   return { tool: toolName, input, isMcp: false }
-}
-
-export function cleanResultText(text: string): string {
-  const trimmed = text.trim()
-  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    try {
-      const obj = JSON.parse(trimmed) as { content?: unknown }
-      if (Array.isArray(obj?.content)) {
-        const parts: string[] = []
-        for (const item of obj.content) {
-          const blk = item as { type?: string; text?: unknown }
-          if (blk?.type === 'text' && typeof blk.text === 'string') {
-            parts.push(blk.text)
-          }
-        }
-        if (parts.length > 0) return parts.join('\n')
-      }
-    } catch {
-      // not JSON
-    }
-  }
-  return text
 }
 
 /**

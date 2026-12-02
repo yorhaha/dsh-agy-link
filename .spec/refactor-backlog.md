@@ -44,3 +44,16 @@
 - **测试**：删掉只为已删私有方法存在的那条用例（同行为由 `host-branches.test.ts` 覆盖）、`fix-review.test.ts` 里被 `mapper.test.ts` 更强版本覆盖的重复 round-trip 用例，以及 10 个测试内死 helper。
 - 结果：`check` / `lint:arch` / `lint:budget` / `lint:coupling` / `build` / 全量 1551 用例全绿。
 - **留待后续**：约 200 个「只在本文件内使用」的 `export` 可去掉 export 关键字进一步收窄模块表面（一次性大 diff，建议单独 PR）。
+
+## 2026-12-02 dead code 与文档漂移清理（代码 −107 行、61 处死转发）
+
+- **死转发（61 处）**：17 个 barrel（`host/credential-slot|mapper|mirror-tool|models|pool|quota|quota-cli-deps|recording|runner|adapter`、`client/images|locales|mermaid`、`domain/quota/buckets|tier`、`features/acp/index`、`transport/http/router`、`features/quota/http`）里「零导入 + 本文件不再引用」的 `export … from` 全部删除。判定口径升级：静态 import 之外还要覆盖 `await import()` 与 `import * as ns`（单测通过动态导入取内部符号，旧口径会把它们误判成死转发）。
+- **重复实现**：`cleanString` / `parseInnerArgs` / `cleanResultText` 在 `client/toolview/args.ts` 与 `provider/mirror/args.ts` 逐字节重复——卡片渲染与镜像执行器必须用同一套拆包规则，收敛到 `src/common/tool-args.ts`（两侧各自保留语义不同的 `pick`/`resultText`）。函数体克隆扫描（去掉分号/空白后比较）现在 0 组重复。
+- **死配置 / 死分支**：
+  - `digestMaxChars` 从未被读取（摘要一律用 `contextTransferMaxChars`），从 `PluginConfig`、`defaultConfig()`、解析层、文档与两条用例里移除。
+  - `/agy config quota-poll` 从未进过 `COMMAND_REGISTRY`，`handleConfig` 里那段永远不可达；删除并把文档/注释指向唯一活路（设置路由）。
+  - `setPlanTierOverride` 随号池调度一起失去调用方（只剩用例在建它），删除 setter，保留 `resolveAccountPlanTier` 对旧 `pool.json` 里 pin 的读取。
+- **冗余测试**：`test/plan-override.test.ts` 只留仍在生效的「pin 压过推断」用例；`mermaid` / `fix-review` / `mirror-tool` / `quota` 四条用例改从**拥有实现的模块**动态导入，不再依赖 barrel 转发。
+- **漂移文档**：日期快照 `2026-08-18-…综合设计spec.md` 移出唯一事实源目录（→ `docs/archive/SPEC-v1-2026-08-18.md`）；`.spec` 里「账号池轮换 / 粘性指针 / 切号 / `poolQuotaHops` / `TranslationService` / `/agy plan|pool|config` / `src/runtime/agy/auto-updater.ts`」等已被单账号改造删除的概念逐条改写；`ARCHITECTURE.md` 的 `pool` 路由改 `account`、`runAttempt` 改 `runAgyAttempt`；`README.en.md` 的多账号快速上手与轮换描述改成单账号。
+- **防回归**：`test/config-docs-sync.test.ts` 新增两条断言——文档列出的 `DSH_AGY_*` 必须被 `config.ts` 读取，`config.ts` 读取的必须出现在文档里（旧的 `DSH_AGY_REAP_ORPHAN_MCP` 正是这样漂移的）；离线 roster 与 `DEFAULT_FALLBACK_MODELS` 对齐。已用伪行反向验证会红。
+- **留待后续**：约 350 个「只在本文件内使用」的 `export` 仍可去关键字收窄；`FailoverBudget` 的多账号预算（`enabledAccounts()-1`）在单账号下恒为 0，可整块移除，但会牵动失败分类用例，建议单独 PR。

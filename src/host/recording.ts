@@ -16,7 +16,6 @@
 import { randomUUID } from 'node:crypto'
 import type { AgyEvent, RawUsage } from '../common/types.ts'
 import {
-  AGY_CALL_PREFIX,
   classifyToolError,
   hasUsageBreakdown,
   isConsumableResult,
@@ -28,16 +27,13 @@ import {
   usageBucketsOf,
   parseMirrorCallId,
   type EmittedUsageBuckets,
-  type ToolErrorKind,
 } from './recording-helpers.ts'
 
 export {
-  AGY_CALL_PREFIX,
   classifyToolError,
   hasUsageBreakdown,
   mirrorCallId,
   parseMirrorCallId,
-  type ToolErrorKind,
 }
 
 /** Terminal failure recorded when the process ended without a usable result. */

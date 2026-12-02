@@ -468,7 +468,7 @@ test('UI_PATHS contains all expected clean SVG paths', async () => {
 
 
 test('readSystemKeychainToken dispatches per platform (GH #8 / GH #30)', async () => {
-  const { readLinuxSecretToken, readMacKeychainToken, readWindowsCredentialToken } = await import('../src/host/quota.ts')
+  const { readLinuxSecretToken, readMacKeychainToken, readWindowsCredentialToken } = await import('../src/features/quota/token.ts')
   // Both readers are hard platform gates - safe to call off their target platform.
   if (process.platform !== 'darwin') assert.equal(await readMacKeychainToken(), null, 'mac reader no-ops off darwin')
   if (process.platform !== 'linux') assert.equal(await readLinuxSecretToken(), null, 'linux reader no-ops off linux')

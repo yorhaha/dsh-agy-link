@@ -35,7 +35,7 @@ DSH 的 `normalizeUsage()`（宿主 `dsh-token-meter`）要求：`totalTokens` �
 | 10–30 分钟 | 19 | 89.5% |
 | >30 分钟 | 7 | 100% |
 
-未缓存 token 的构成：会话中途冷步约 55–59%，新会话首步约 3%，一次性辅助调用（标题/压缩/翻译）约 1.4%（但每次 1.2–1.9 万全冷，轻量用户占主导）。因此：**回合内工具步几乎全命中；回合间的空闲（Gemini 隐式缓存 TTL）+ 换号/换模型/重建才是主因。**
+未缓存 token 的构成：会话中途冷步约 55–59%，新会话首步约 3%，一次性辅助调用（标题/压缩/翻译）约 1.4%（但每次 1.2–1.9 万全冷，轻量用户占主导）。因此：**回合内工具步几乎全命中；回合间的空闲（Gemini 隐式缓存 TTL）+ 重新登录/换模型/重建才是主因。**
 
 ## 4. 实现契约
 
@@ -45,9 +45,9 @@ DSH 的 `normalizeUsage()`（宿主 `dsh-token-meter`）要求：`totalTokens` �
 - **原子切模型**：会话响应带 `models.availableModels` 且存在 `${model}-${effort}` 时，用一次 `session/set_model` 完成切换；否则回退 `set_config_option(model) → thought_level` 两步。失败即回退。
 - **每轮缓存日志**：`[cache] hit=..% ctx=.. in=.. cr=.. cw=.. out=.. reason=<none|new-session|resume|rebuild|account-switch|model-switch|idle|retry|aux>`，reason 由 `cache-stats.ts` 纯函数判定，优先级见 `classifyCacheReason`。
 - **报表出口**：内存按本地日聚合（保留 14 天，`host/cache-metrics.ts`）。`GET /plugins/agy-link/status` 返回 `cacheStats`（today / days / last / lastBySession）；`/agy cache-stats`（别名 `/agy cache`）打印逐日命中率与原因占比；`/agy status` 附一行今日摘要。只在进程内，不落盘、不计费。
-- **会话粘性**：`selectSessionAccount` 已经优先复用同族同会话账号（`stickyAccount`）；只有该账号不可用时才换号。换号等于一次 20 万 token 级冷 prefill，日志会标 `account-switch`。
+- **会话复用**：`selectSessionAccount` 复用已绑定的 agy conversation；只有身份变化（`/agy auth` 重新登录为另一个账号，绑定 key 随之更换）才等于一次 20 万 token 级冷 prefill，日志会标 `account-switch`。
 
 ## 5. 已知取舍（明确不做）
 
-- **不做 token 级 keepalive**：agy 没有「只续缓存」的接口，任何保活都是一次真实推理，会把整段上下文重新过一遍模型、并污染会话历史。按实测 3–5 分钟冷率 45% 估算，30 分钟内保活 10 次约 2M cacheRead token，而后来的那一次冷 prefill 也只省 20 万；价格上不划算，行为上还有副作用。若要优化，应当减少冷 prefill 的**次数与体积**（中性辅助前缀、少换号、别过早压缩），而不是加热。
+- **不做 token 级 keepalive**：agy 没有「只续缓存」的接口，任何保活都是一次真实推理，会把整段上下文重新过一遍模型、并污染会话历史。按实测 3–5 分钟冷率 45% 估算，30 分钟内保活 10 次约 2M cacheRead token，而后来的那一次冷 prefill 也只省 20 万；价格上不划算，行为上还有副作用。若要优化，应当减少冷 prefill 的**次数与体积**（中性辅助前缀、少换身份、别过早压缩），而不是加热。
 - **不改 DSH 侧的压缩阈值**：压缩由宿主决定；插件只保证压缩调用本身不拖项目上下文，并让压缩后的第一次请求如实上报单次占用。

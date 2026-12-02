@@ -11,4 +11,4 @@
 // copy of the gate here.
 export { buildMediaUrl, isImageFile } from './images/media.ts';
 export { openLightbox } from './images/lightbox.ts';
-export { installImageEnhancer, setClientContext, openInRightSidebar } from './images/scanner.ts';
+export { installImageEnhancer, setClientContext } from './images/scanner.ts';

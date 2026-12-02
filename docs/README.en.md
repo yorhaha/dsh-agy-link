@@ -45,7 +45,7 @@ Bring **Google Antigravity models into DeepSeek Harness (DSH)** through the offi
 | | |
 | --- | --- |
 | 🤖 **Models & 4-tab console** | Syncs the `agy` lineup (incl. `Gemini 4 Carbon`, `Orchestrator`), allow-list (`selectedModels`), `--effort` refusal learning, Planner/Executor overrides. |
-| 🔁 **Per-family pool** | Independent pins and cooldowns across `Gemini`/`Argon`/`Claude`/`GPT-OSS`; sequential drain or round-robin with quota-expiry-first rotation, isolated HOME + proxy, Windows identity-leased slots. |
+| 🔁 **Per-family cooldowns** | Independent cooldowns across `Gemini`/`Argon`/`Claude`/`GPT-OSS` on the one system `agy` account; a rate-limited family never blocks the others, and a 429 waits out a finite reset instead of ending the turn. |
 | 📊 **CLI-first quota** | Prefers `agy -p /usage` (`quotaViaCli`) with summary fallback; 5h / 7d / Argon weekly buckets; defers background refresh during active turns. |
 | 🛡️ **Permissions, sandbox & ACP** | `skip` / `auto` / `accept-edits` / `plan` (`/aplan` read-only) + `--sandbox`; default persistent `agy acp` pool with pre-stream `cli` fallback; MCP step-scoped routing. |
 | 🃏 **Tool cards & Generative UI** | Native Terminal/Diff/Read/Search/MCP cards plus `swarm`, `run_workflow`, `schedule`, `manage_task`, subagent, `image-generator`; `<agent-embed>` CSP-sandboxed widgets. |
@@ -72,14 +72,13 @@ dsh plugin --profile web add dsh-agy-link --registry https://registry.npmjs.org
 dsh web
 
 # in chat input:
-/agy status              # binary, version, transport, pool, catalog
-/agy auth                # sign the primary account in
-/agy pool                # account IDs + per-family quota/active pins
-/agy auth <account-id>   # reauth a secondary (alias or email also accepted)
+/agy status              # binary, version, transport, account, catalog
+/agy auth                # sign in through the browser
+/agy auth-code <code>    # finish login by pasting the code (fallback)
 /agy auth-status         # final login result
 ```
 
-Add more accounts from the **Antigravity** sidebar panel (browser login or token import), then pick an Antigravity model in `/model`.
+Re-auth or import a token from the **Antigravity** sidebar panel, then pick an Antigravity model in `/model`.
 
 ## 🧩 `/agy` commands
 
@@ -95,7 +94,7 @@ On Windows every `agy.exe` reads one Credential Manager entry (`gemini:antigravi
 - **Isolated secondary on agy ≥ 1.5:** slot not taken (`slot: false`); returned `env` carries `SSH_CONNECTION` so agy reads only that account's token and runs lock-free. Unknown version is probed first; a failed probe falls back to taking the slot.
 - **Primary, or isolated account on agy < 1.5:** holds the slot (`slot: true`).
 
-**Discovery:** `<pool dir>/.link-endpoint.json` (default `~/.dsh/agy-accounts`) with `url / pid / startedAt / token`, mode `0600`, token regenerated each start.
+**Discovery:** `<account dir>/.link-endpoint.json` (default `~/.dsh/agy-accounts`) with `url / pid / startedAt / token`, mode `0600`, token regenerated each start.
 
 **Auth:** every `/lease*` request needs `Authorization: Bearer <token>`, else `401`; non-loopback browser `Origin` gets `403`.
 
@@ -116,8 +115,8 @@ Every key, env var and default lives in **one place**: [CONFIGURATION.md](./CONF
 
 1. **Persistent `agy acp` default, CLI (`-p`) fallback:** each turn (incl. `isAux`) reuses `agy acp` stdio processes (ephemeral aux sessions `session/close` on settlement; pre-stream failures fall back to `agy -p`).
 2. **Single-account credential lease:** uses the system `agy` sign-in and system keychain; Windows leases the slot by identity so same-account sessions run concurrently.
-3. **CLI-first quota & pooled failover:** `agy -p /usage` preferred, `retrieveUserQuotaSummary` fallback; 429/quota/region/auth classified per family — cool down, rotate, or retry.
-4. **Aux routes:** compaction, session titles and image generation ride the same pool via dedicated `purpose` without polluting a binding.
+3. **CLI-first quota, single account:** `agy -p /usage` preferred, `retrieveUserQuotaSummary` fallback; 429/quota/region/auth classified per family — cool down the family and wait out a finite reset, or fail fast when the reset is out of reach.
+4. **Aux routes:** compaction, session titles and image generation ride the same `agy` transport via a dedicated `purpose` without polluting a binding.
 
 ## ❓ FAQ
 

@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { defaultConfig } from '../src/common/types/config.ts'
+import { DEFAULT_FALLBACK_MODELS } from '../src/common/model-lineup.ts'
 
 const root = join(fileURLToPath(import.meta.url), '..', '..')
 const doc = readFileSync(join(root, 'docs/CONFIGURATION.md'), 'utf8')
+const configSource = readFileSync(join(root, 'src/common/config.ts'), 'utf8')
 
 interface DocRow {
   env: string
@@ -82,4 +84,51 @@ test('prose defaults stay aligned with their implementation', () => {
   assert.match(rows.get('suppressAgyAutoUpdate')?.value.replaceAll('`', '') ?? '', /true on Windows, false elsewhere/)
   assert.ok(defaults.fallbackModels.length > 0)
   assert.match(rows.get('fallbackModels')?.value ?? '', /lineup/i)
+})
+
+/** Env names the resolver reads, in source order. */
+function envNamesReadByResolver(): string[] {
+  const names = new Set<string>()
+  for (const m of configSource.matchAll(/env\.(DSH_AGY_[A-Z0-9_]+)/g)) names.add(m[1]!)
+  return [...names]
+}
+
+/** Env names this row claims are honoured, from its backticked env cell. */
+function documentedEnvNames(): string[] {
+  const names: string[] = []
+  for (const line of doc.split('\n')) {
+    if (!line.startsWith('| `')) continue
+    const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
+    const env = cells[1] ?? ''
+    for (const m of env.matchAll(/`(DSH_AGY_[A-Z0-9_]+)`/g)) names.push(m[1]!)
+  }
+  return names
+}
+
+// The env column is a promise: a row that names `DSH_AGY_X` tells the user that
+// variable changes behaviour. Documenting one the resolver never reads (the
+// retired `DSH_AGY_REAP_ORPHAN_MCP` did exactly that) is worse than no row.
+test('every documented environment variable is actually read', () => {
+  const read = new Set(envNamesReadByResolver())
+  for (const name of documentedEnvNames()) {
+    assert.equal(read.has(name), true, `docs/CONFIGURATION.md documents ${name}, but src/common/config.ts never reads it`)
+  }
+})
+
+test('every environment variable the resolver reads is documented', () => {
+  for (const name of envNamesReadByResolver()) {
+    assert.match(doc, new RegExp(name), `${name} is read by src/common/config.ts but not documented in docs/CONFIGURATION.md`)
+  }
+})
+
+// The offline catalog is prose in the table (its value is an array of objects),
+// so nothing type-checks it against the code. List every model or list none.
+test('the documented offline lineup matches DEFAULT_FALLBACK_MODELS', () => {
+  const row = parseRows().get('fallbackModels')
+  assert.ok(row, 'missing fallbackModels row')
+  // The roster is the value cell (its default); the description explains when
+  // the catalog is used.
+  for (const model of DEFAULT_FALLBACK_MODELS) {
+    assert.ok(row.value.includes(model.name), `docs/CONFIGURATION.md fallbackModels row omits "${model.name}"`)
+  }
 })

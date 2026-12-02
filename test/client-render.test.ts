@@ -10,14 +10,13 @@ import { React, renderToStaticMarkup } from './helpers/client-render.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { cleanString, parseInnerArgs } from '../src/common/tool-args.ts';
 import {
-	cleanString,
 	isError,
 	isSettled,
 	mirrorInfo,
 	num,
 	parseArgs,
-	parseInnerArgs,
 	parsedArgsRaw,
 	pick,
 	resultText,

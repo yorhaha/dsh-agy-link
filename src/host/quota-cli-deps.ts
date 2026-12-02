@@ -1,4 +1,3 @@
-import type { ManagedAccount } from '../common/pool-types.ts'
 import { isSlotAtLeastAsFresh, sameCredentialGrant } from '../domain/credentials/docs.ts'
 import { installSlotTracked, isExternalSlotSignIn } from '../domain/credentials/external-guard.ts'
 import type { CredentialPlatform } from '../domain/credentials/platform.ts'
@@ -75,5 +74,3 @@ export function buildCliQuotaDeps(opts: {
       }),
   }
 }
-
-export type { ManagedAccount }

@@ -1,6 +1,5 @@
-export { AcpProcess, type AcpProcessOptions } from './client.ts'
-export type { AcpPromptOptions } from './turn.ts'
-export { AcpSessionPool, type AcpPoolOptions } from './pool.ts'
+export { AcpProcess } from './client.ts'
+export { AcpSessionPool } from './pool.ts'
 export { runAcpAttempt } from './run-attempt.ts'
 export {
   acpPromptResultToAgyEvent,
@@ -9,6 +8,4 @@ export {
   createAcpStreamState,
   extractAcpToolOutput,
   pickPermissionOption,
-  type AcpStreamState,
-  type JsonRpcResponse,
 } from './protocol.ts'

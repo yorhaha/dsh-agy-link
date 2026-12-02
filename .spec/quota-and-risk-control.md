@@ -71,7 +71,7 @@ Google Cloud Code / Antigravity 风控网关会联合校验 TLS 指纹（Go `cry
 - `/usage` 的 JSON 不含任何 tier 字段；本机也没有持久化的用户档位（`jetsy_state.pbtxt` 只有 onboarding 状态）。
 - `loadCodeAssist`（cloudcode-pa）返回的是 **Gemini Code Assist** 的档位，不是 Antigravity 订阅：实测所有账号都是 `currentTier.id = "free-tier"`、`allowedTiers = [free-tier*, standard-tier]`，与「能不能跑 Argon」无关。Antigravity 真实档位在 `google.gca.aicode.v1main.FetchLicensesResponse.userTier`（binary 内含 `G1_PRO_TIER` / `G1_ULTRA_TIER` / `G1_ULTRA_LITE_TIER` / `gcp-ge-ultra-tier` 等），但 `:fetchLicenses` 在 `cloudcode-pa` / `aicode.googleapis.com` 两个主机上都 404（需要 project/parent 上下文），**当前不探测**。
 - 结论：**没有可证的 Ultra 信号时不得声称 Ultra**。付费账号（有 5h 窗口或独立 Argon 桶）一律呈现 **Pro**——既是常见套餐，也是保守答案；`isStalePlanTier('ultra')` 恒为 `true`，持久化的 Ultra 会被重算掉。真要显示 Ultra，必须补一条许可证读取（`userTier`）或用户手动指定档位，而不是从配额数据猜。
-- **用户手动指定档位已落地**（`planTierOverride` + `/agy plan <id|alias> <pro|ultra|free|enterprise|auto>`，`src/host/commands/pool.ts`）：`resolveAccountPlanTier` 先看这个 pin，再用推断；pin 存在 `pool.json` 的账号上，**不受每小时配额刷新影响**（刷新只写 `planTier`，不碰 pin）。`auto` 清除 pin。这是目前唯一诚实的 Ultra 来源，UI 上不额外标注（命令会回报当前状态）。
+- **档位 pin 仍被尊重，但已无写入入口**（`planTierOverride`）：`resolveAccountPlanTier` 先看这个 pin，再用推断；pin 存在 `pool.json` 的账号上，**不受每小时配额刷新影响**（刷新只写 `planTier`，不碰 pin）。写入它的 `/agy plan` 命令随号池调度一并移除（单账号改造），因此这只服务于旧版本留下来的 pin；新装用户没有 pin，仍按 Pro 呈现。
 - 锚点：`test/plan-tier-and-duplicates.test.ts`（description 枚举形态 → Pro；无证据时 stored Ultra 会被重算）。
 - 锚点：`test/quota-weekly-window-filing.test.ts`。
 
@@ -86,7 +86,7 @@ Google Cloud Code PA 使用 Proto3 JSON 序列化：当配额耗尽（`remaining
 1. **Windows 凭据槽隔离全覆盖（`agy models` 与 `agy_ask`）**：
    - Windows 下 `agy.exe` 始终读取全局 `gemini:antigravity` 凭据槽。对隔离辅账号执行 `agy models` 或 `agy_ask`（`runAgyOnce`）前**必须持有 `acquireCredentialSlot`**；若槽被长任务占用则跳过后台发现，**绝不允许在未切换凭据槽的情况下注入辅账号 `HTTPS_PROXY`**（否则会导致主账号同一 Token 在数秒内横跨多个代理 IP 出口，触发异地重放风控）。
 2. **配额节奏智能调度（Quota Pacing & Surplus Tie-Breaking）**：
-   - 保持 `LOW_QUOTA_5H = 0.10` 与 `LOW_QUOTA_WEEKLY = 0.05` 主动轮换红线不变，Argon 共享池完整继承 `google` 桶的 `nextQuotaResetAt`、`orderByExpiry` 与主动切号判断。
+   - 保持 `LOW_QUOTA_5H = 0.10` 与 `LOW_QUOTA_WEEKLY = 0.05` 主动让路红线不变，Argon 共享池完整继承 `google` 桶的 `nextQuotaResetAt`、`orderByExpiry` 与主动让路判断。
    - `orderByExpiry()` 对处于 `QUOTA_WINDOW_MATCH_TOLERANCE_MS`（5 分钟）内的同周期重置时间视为同一批次，在同批次内优先选择**零异常计数（`authStrikes=0` 且无连续失败）且配额时间盈余比（`remainingFraction - timeRemainingFraction`）更高**的账号，避免被秒级重置时间戳抖动误导去消耗濒临见底的账号。
 2. **`TOS_VIOLATION` 终态识别与防级联传染熔断**：
    - 同时在 CLI 输出流（如 `[warning] This service has been disabled in this account for violation of Terms of Service`）与 HTTP 错误体中识别 `TOS_VIOLATION`（提取 `appeal_url`）和 `VALIDATION_REQUIRED`（提取 `validation_url`）。
@@ -135,7 +135,7 @@ agy 1.5.12 起，普通 `Gemini Models` 组的 description 会**枚举成员**�
     - 配额门控与排序：`effectiveFamilyQuota()`、`isQuotaBenched()`（含 `effectiveQuotaGateClearedAt()`）共享 `quotas.google` 读数；
     - 冷却、失败与接管：`effectiveFamilyCooldown()`、`earliestResetCountdown()` / `earliestAvailableCountdown()`、`recordFailure()` / `recordSuccess()` / `clearCooldown(..., includeQuotaBench)` / `createLiveQuotaController()` 在 `google` ↔ `argon` 间双向联动；单账号下没有可轮换的下一账号，失败只记录冷却/模型暂停，不移动账号指针；
     - CLI `/usage` 刷新（`refreshAccountQuotaPipeline`）与 REST summary 一致，使用 `shouldReleaseOrphanedCooldown()`（以 `hasDedicatedGroup(id, 'argon')` 为前提）守卫 `clearCooldown(id, 'argon')`，避免稳态共享组账号刷新配额时误删仍在生效的 429 冷却；
-    - 展示收口：`accountKnownFamilies()` 与 `AccountsPanel` 在共享组账号上不额外渲染幽灵 `Argon` 卡片行或重复冷却标签，`QuotaPanel` 与 `/agy pool` 通过 `effectiveFamilyCooldown()` 读取有效冷却。
+    - 展示收口：`accountKnownFamilies()` 与 `AccountsPanel` 在共享组账号上不额外渲染幽灵 `Argon` 卡片行或重复冷却标签，`QuotaPanel` 与控制台账号卡片都通过 `effectiveFamilyCooldown()` 读取有效冷却。
 - **argon 行唯一的替代数据源是 argon 自己的模型行**（2026-11-23 决策）：后端不发 `argon` 组但模型列表里有 `gemini-4-argon-*` 时，用这些模型行自己的周额度读数建 `argon` 行，绝不读 `google` 的聚合值。
   - 已知取舍：若某个 agy 版本（如 1.5.5）把 argon 折叠进共享 Gemini 桶，argon 模型行的读数就是该桶的镜像，此时 `argon` 行会呈现镜像值。这是「绝不跨族借用」换来的代价，优于把健康 argon 判死或把见底 argon 放过。
   - 反向也不允许：`google` 的模型列表里不再出现 argon 行，避免 Gemini 面板被 argon 污染。
@@ -168,7 +168,7 @@ agy 1.5.12 起，普通 `Gemini Models` 组的 description 会**枚举成员**�
 
 ## 额度新鲜度：用完即刷 + 可调全量扫描（2026-11-23）
 
-全量扫描（`refreshAllQuotas`）默认 **60 分钟**一次（`quotaPollIntervalMs`，运行时可用 `/agy config quota-poll <分钟>` 或设置路由 `quotaPollIntervalMs` 调整，下限 60s）。60 分钟意味着"正在烧额度的那个号"最多显示一小时前的数字——这是用户报告"更新不及时"的根因。
+全量扫描（`refreshAllQuotas`）默认 **60 分钟**一次（`quotaPollIntervalMs`，运行时只能由设置路由改，下限 60s；`/agy` 没有对应子命令）。60 分钟意味着"正在烧额度的那个号"最多显示一小时前的数字——这是用户报告"更新不及时"的根因。
 
 修正：**把刷新花在正在使用的账号上**，而不是提高全池扫描频率（后者是封号风险的主因）。
 
@@ -176,7 +176,7 @@ agy 1.5.12 起，普通 `Gemini Models` 组的 description 会**枚举成员**�
 2. **节流 5 分钟**（`QUOTA_ACCOUNT_REFRESH_MIN_GAP_MS`）：路由钩子每回合都会触发，不节流会打爆配额端点；5 分钟同时约束 Google API 与 `agy -p /usage` 进程 spawn（凭据槽持有者走 CLI）。
 3. **绝不阻塞回合**：`trigger()` 是 fire-and-forget，刷新抛错被吞掉——额度是咨询性数据，不能因此让一回合成功/失败。
 4. **边界**：这是最终一致性，不是实时。面板仍逐族显示 `updatedAt`，过期窗口按上一节标注"数据停留在 X"。
-5. **未采纳**：阻塞式"切号前预检"（在 `selectSessionAccount` 里 await 刷新）—— 会与即将 spawn 的 agy 抢凭据槽并引入秒级延迟；改用"切号即刷新新号"（上面的失败切换分支）。
+5. **未采纳**：阻塞式"派发前预检"（在 `selectSessionAccount` 里 await 刷新）—— 会与即将 spawn 的 agy 抢凭据槽并引入秒级延迟；改用"失败后按需刷新"（上面的失败分支）。
 6. 锚点：`test/quota-freshness.test.ts`（节流、吞错、stale 判定、recordSuccess 触发）。
 
 ## 卡片一致性：同一张卡不得自相矛盾（2026-11-23）
@@ -205,7 +205,7 @@ agy 1.5.12 起，普通 `Gemini Models` 组的 description 会**枚举成员**�
 
 ## 6. 全路径额度耗尽统一自动切号对齐（主代理 / 子代理 / 辅助路由 / 工具）
 
-所有请求入口（主会话 `AgyAdapter`、内嵌子代理、辅助路由 `isAux`、`runAgyOnce`/`agy_ask`、`TranslationService` 与 `runAcpAttempt`）必须遵守同一套「硬配额耗尽即冷却并切向下一个健康账号」契约，同时严格保留 `TOS_VIOLATION` 终态防连坐熔断：
+所有请求入口（主会话 `AgyAdapter`、内嵌子代理、辅助路由 `isAux`、`runAgyOnce`/`agy_ask` 与 `runAcpAttempt`）必须遵守同一套「硬配额耗尽即冷却并切向下一个健康账号」契约，同时严格保留 `TOS_VIOLATION` 终态防连坐熔断：
 
 1. **带部分输出（partial response）或 `end_turn` `⚠` 横幅的硬配额失败绝不可吞成成功**：
    - 当 `agy`（CLI `-p` 或 `acp`）在输出过部分文本/工具后返回 `status: ERROR` 且 `error`/`response` 匹配 `isHardQuotaResultError`（如 `RESOURCE_EXHAUSTED (code 429): Individual quota reached`），**或者** `agy` 将硬配额拒绝包装成末尾独立的 `⚠` 警告行（如 `⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h25m47s.` / `⚠ Your AI credits balance is too low...`，判定函数 `isAgyQuotaBannerLine` / `extractAgyQuotaBanner`）并以 `end_turn` / `ok: true` 结束回合时：`EventMapper`（跨分片暂存并剥离 `⚠` 配额横幅，避免向用户泄露或污染重试流）、`RunRecording`、`classifyRun()` 与 `runAcpPrompt()` 必须判定为**不可消费失败**并映射为 `Err.RATE_LIMIT`，冷却当前账号（优先解析精确重置时长）并切号重试，严禁调用 `recordSuccess()`、以 `stop` 结束或在未冷却切号时回落到同账号 CLI `-p`。
@@ -219,7 +219,7 @@ agy 1.5.12 起，普通 `Gemini Models` 组的 description 会**枚举成员**�
    - `providerRetryPolicyFor()` 按 `Math.min(Math.max(1, enabledAccounts - 1), 16)` 放开 `poolHops`，不再硬截断在 2 跳导致多号池提前放弃。
    - `streamWithEffortRetry()` 对不经过 `@deepseek-ai/dsh-llm-retry` 的 `isAux` 辅助路由在未产出任何实质输出前遇到 `Err.RATE_LIMIT` 时，在池内按 `enabledAccounts - 1`（上限 16）自动切号重放（绝不重放 `TOS_VIOLATION`）。
    - **后台辅助调用（`compaction` / `session-title`）模型弹性**：DSH 发起 `compaction` 时可能携带过期 `modelSelection.lastUsed`；`AgyAdapter` 优先读取会话最新 `model/selection`（同 provider）覆盖过期模型；当请求的稀缺模型（如仅少数账号支持的 `gemini-pro-orchestrator-neon`）在全池均无可用账号时，`selectSessionAccount(..., { allowAuxModelFallback: true })` 与 `streamWithEffortRetry()` 自动按同族主力（`PREFERRED_GEMINI_FLASH` → `PREFERRED_GEMINI_HYDROGEN` → `PREFERRED_GEMINI_ARGON` → 跨族主力）挑选有可用账号的模型完成压缩/标题生成，且绝不改写用户会话的模型选择器；常规聊天（`chat`）保持严格校验不静默降级。
-   - `runAgyOnce()`（`agy_ask` / `/agy ask`）与 `TranslationService`（按 `poolQuotaHops` 放开 `RATE_LIMIT`/`QUOTA` 重试上限，非配额错误仍受 `translateRetries` 约束）均接入统一冷却与切号循环；全池无可用账号时明确报错，**严禁**回退到 `account = undefined` 悄悄消耗系统主账号。
+   - `runAgyOnce()`（`agy_ask`）同样接入统一冷却与切号循环：可重试失败在池内仍有可选账号时换号重放（`tos` 与不可消费失败终态不重试）；全池无可用账号时明确报错，**严禁**回退到 `account = undefined` 悄悄消耗系统主账号。
 4. **单模型粒度主动让路（`isQuotaBenched`）**：
    - 当某族缓存配额的 `models` 列表包含匹配请求模型（`modelMatches`）的条目且**所有匹配条目**的剩馀比例均 `<= LOW_QUOTA_WEEKLY`（0.05）且处于有效重置窗口内时，即使该族宏观均值仍高于 `0.10`，预选阶段也直接判定该账号对该模型进入配额让路（`quotaGateClearedAt` 覆盖规则不变）。
 - **验证锚点**：`test/quota-failover-alignment.test.ts`。

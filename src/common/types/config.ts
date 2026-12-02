@@ -102,7 +102,6 @@ export interface PluginConfig {
   auxNeutralWorkspace: boolean
   /** Apply semantic-preserving rewrites to forwarded harness system prompts to avoid upstream prompt-fingerprint false 429 / shallow degradation (default: true). */
   cloakSystemPrompt: boolean
-  digestMaxChars: number
   /**
    * Character budget for the history digest used to seed a brand-new agy
    * conversation (first contact, account switch, model switch, compaction
@@ -292,7 +291,6 @@ export function defaultConfig(): PluginConfig {
     forwardSystemPrompt: false,
     auxNeutralWorkspace: true,
     cloakSystemPrompt: true,
-    digestMaxChars: 8_000,
     contextTransferMaxChars: 660_000,
     contextTransferMaxBytes: 150_000,
     contextTransferFileAboveBytes: 150_000,

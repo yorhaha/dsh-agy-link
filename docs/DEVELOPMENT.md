@@ -5,10 +5,11 @@
 npm run check
 npm run lint:arch
 npm run lint:budget
+npm run lint:coupling
 npm run build
 npm test
 ```
-`npm run verify` runs the first four plus the full suite.
+`npm run verify` chains exactly those six.
 
 ## Refactoring rules
 1. One phase per commit; moves are behavior-preserving. A "move" commit may

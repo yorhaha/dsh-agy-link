@@ -39,7 +39,7 @@ test('isMermaidBlock recognizes mermaid fence or sniffs unrecognized code blocks
 })
 
 test('MERMAID_CSS suppresses leaked mermaid error elements and bomb SVGs at body level', async () => {
-  const { MERMAID_CSS } = await import('../src/client/mermaid.ts')
+  const { MERMAID_CSS } = await import('../src/client/mermaid-config.ts')
   assert.match(MERMAID_CSS, /body > \[id\^="dagy-mmd"\]/)
   assert.match(MERMAID_CSS, /body > \[id\^="iagy-mmd"\]/)
   assert.match(MERMAID_CSS, /\.error-icon/)
@@ -48,7 +48,7 @@ test('MERMAID_CSS suppresses leaked mermaid error elements and bomb SVGs at body
 })
 
 test('cleanupTempElements sweeps leaked temp containers from DOM', async () => {
-  const { cleanupTempElements } = await import('../src/client/mermaid.ts')
+  const { cleanupTempElements } = await import('../src/client/mermaid-render.ts')
   const removed: string[] = []
   const elements = new Map<string, { remove: () => void }>()
 
@@ -91,7 +91,7 @@ test('cleanupTempElements sweeps leaked temp containers from DOM', async () => {
 })
 
 test('cleanupTempElements preserves active rendered diagram inside data-agy-mermaid-svg mount', async () => {
-  const { cleanupTempElements } = await import('../src/client/mermaid.ts')
+  const { cleanupTempElements } = await import('../src/client/mermaid-render.ts')
   const removed: string[] = []
   const elements = new Map<string, { id: string; remove: () => void; closest: (sel: string) => unknown }>()
 
@@ -126,7 +126,7 @@ test('cleanupTempElements preserves active rendered diagram inside data-agy-merm
 })
 
 test('repairMermaidSource heals common LLM syntax flaws in flowcharts', async () => {
-  const { repairMermaidSource } = await import('../src/client/mermaid.ts')
+  const { repairMermaidSource } = await import('../src/client/mermaid-render.ts')
 
   // 1. Plus between nodes converted to ampersand
   assert.equal(
@@ -190,7 +190,7 @@ test('repairMermaidSource heals common LLM syntax flaws in flowcharts', async ()
 })
 
 test('MERMAID_CSS includes source-view toggle support and responsive toolbar', async () => {
-  const { MERMAID_CSS } = await import('../src/client/mermaid.ts')
+  const { MERMAID_CSS } = await import('../src/client/mermaid-config.ts')
   assert.match(MERMAID_CSS, /data-agy-mermaid-view="source"/)
   assert.match(MERMAID_CSS, /\.agy-mermaid-toolbar/)
   assert.match(MERMAID_CSS, /\.agy-mermaid-toggle/)
@@ -199,7 +199,7 @@ test('MERMAID_CSS includes source-view toggle support and responsive toolbar', a
 })
 
 test('isInvalidOrCollapsedSvg detects empty, error, and 0x0 collapsed SVG artifacts', async () => {
-  const { isInvalidOrCollapsedSvg } = await import('../src/client/mermaid.ts')
+  const { isInvalidOrCollapsedSvg } = await import('../src/client/mermaid-render.ts')
 
   // Empty / nil
   assert.equal(isInvalidOrCollapsedSvg(''), true)
@@ -229,7 +229,7 @@ test('isInvalidOrCollapsedSvg detects empty, error, and 0x0 collapsed SVG artifa
 })
 
 test('repairMermaidSource heals latest 4-subgraph decomposition pipeline diagram', async () => {
-  const { repairMermaidSource } = await import('../src/client/mermaid.ts')
+  const { repairMermaidSource } = await import('../src/client/mermaid-render.ts')
   const src = `flowchart TD
     subgraph M1["机制一：解构剥离管线 (借鉴Card Survival)"]
         A1["兽尸 (carcass)"] + A2["石片 (sharp_flake)"] --> A3["生肉 (raw_meat)"]
@@ -264,7 +264,7 @@ test('repairMermaidSource heals latest 4-subgraph decomposition pipeline diagram
 })
 
 test('enqueueMermaidRender serializes concurrent diagram renders', async () => {
-  const { enqueueMermaidRender } = await import('../src/client/mermaid.ts')
+  const { enqueueMermaidRender } = await import('../src/client/mermaid-render.ts')
   const order: string[] = []
   const mk = (name: string, delay: number) => async () => {
     order.push('start:' + name)
@@ -283,7 +283,7 @@ test('enqueueMermaidRender serializes concurrent diagram renders', async () => {
 })
 
 test('enqueueMermaidRender keeps the chain alive after a failing task', async () => {
-  const { enqueueMermaidRender } = await import('../src/client/mermaid.ts')
+  const { enqueueMermaidRender } = await import('../src/client/mermaid-render.ts')
   const order: string[] = []
   const bad = enqueueMermaidRender(async () => {
     order.push('bad')
@@ -299,7 +299,7 @@ test('enqueueMermaidRender keeps the chain alive after a failing task', async ()
 })
 
 test('sourceSignature distinguishes streaming prefixes from the final source', async () => {
-  const { sourceSignature } = await import('../src/client/mermaid.ts')
+  const { sourceSignature } = await import('../src/client/mermaid-render.ts')
   const partial = 'flowchart TD\n    In["H"] --> B1'
   const full = partial + '\n    B1 --> B2'
   assert.equal(sourceSignature(partial), sourceSignature(partial))
@@ -308,7 +308,7 @@ test('sourceSignature distinguishes streaming prefixes from the final source', a
 })
 
 test('mermaidScanAction retries a block once its streamed source settles', async () => {
-  const { mermaidScanAction } = await import('../src/client/mermaid.ts')
+  const { mermaidScanAction } = await import('../src/client/mermaid-render.ts')
   // Never attempted -> render immediately (no settle delay for finished blocks).
   assert.equal(mermaidScanAction(null, null, null, 'a'), 'render')
   // Already handled this exact source -> skip.

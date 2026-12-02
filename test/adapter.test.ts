@@ -1157,9 +1157,8 @@ test('mergeSentImageIds dedupes and keeps the newest under the cap', () => {
   assert.ok(!many.includes('x0'), 'oldest evicted')
 })
 
-test('first contact seeds a new conversation with contextTransferMaxChars, not digestMaxChars', async () => {
+test('first contact seeds a new conversation with the contextTransferMaxChars budget', async () => {
   const { adapter } = makeAdapter({
-    digestMaxChars: 40,
     contextTransferMaxChars: 4_000,
     mediaMaxImages: 0,
   })

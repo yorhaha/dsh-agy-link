@@ -1,6 +1,6 @@
-# 模型能力、目录发现与切号实时同步（唯一事实源）
+# 模型能力、目录发现与选择器同步（唯一事实源）
 
-> 维度：**插件如何发现模型与推理档位、如何在切换账号时让 DSH 会话框模型选择器毫秒级准确更新，以及当 agy 拒绝时如何自愈**。
+> 维度：**插件如何发现模型与推理档位、如何在账号身份变化（重新登录 / 导入）后让 DSH 会话框模型选择器毫秒级准确更新，以及当 agy 拒绝时如何自愈**。
 
 ## 1. 能力与阵容唯一定义处（0 冗余）
 
@@ -32,9 +32,9 @@
    - `acc.quotas?.google?.models?.some(isArgonModel)` 或 `isArgonModel(acc.quotas?.google?.description)` → `true`
    - 若 `acc.quotas?.google?.models` 已枚举单模型列表且不含 Argon（免费层特征）→ `false`（防止共享 `this.current` 污染免费号）
    - 否则若 `catalog?.source === 'discovered'`（如无单模型明细的共享池，issue #68）→ 以 `catalog.models` 是否含 Argon 决定；`DedicatedGroupSource.catalogForAccount` 通过 `explainIneligibility`、`PoolAdmin` 与 `getPoolData` 透传给选号与可用账号解析。
-3. **`t=0ms` 切号即时 Argon 投影**：当 `this.current` 来自免费号（不含 Argon），而用户刚切到具备 Argon 额度的 Pro/Ultra 账号且后台 `agy models` 尚未返回时，`getModelsForAccount` 在 `t=0ms` 即刻合并已知 Argon 条目。
+3. **`t=0ms` 重新登录后的 Argon 投影**：当 `this.current` 快照来自免费号（不含 Argon），而用户重新登录为具备 Argon 额度的 Pro/Ultra 账号且后台 `agy models` 尚未返回时，`getModelsForAccount` 在 `t=0ms` 即刻合并已知 Argon 条目。
 
-## 4. 切换账号 → DSH 会话框模型选择器实时同步闭环
+## 4. 账号身份变化 → DSH 会话框模型选择器实时同步闭环
 
 ### 4.1 DSH 客户端缓存机制与双事件广播
 DSH 前端 `ModelCatalogDirectory.load()` 在首次加载（`status === 'ready'`）后**永久返回内存快照**，打开会话底栏模型下拉框不会主动请求宿主；唯有宿主通过 Cordis 事件经 WebSocket 推送，才会触发 `ModelCatalogDirectory.refresh() -> session.modelCatalog() -> adapter.listModels() + resolveModelInfo()`。
@@ -44,7 +44,7 @@ DSH 前端 `ModelCatalogDirectory.load()` 在首次加载（`status === 'ready'`
 - `ctx.emit('llm/adapters-updated')`（兼容旧版宿主与适配器拓扑刷新）
 
 ### 4.2 单一事件源与全路径覆盖（0 遗漏、0 重复 spawn）
-1. **按账号独立 single-flight 刷新**：`ModelCatalog` 使用 `Map<accountKey, Promise<void>>` 替代全局单一 `refreshing` 锁，确保账号 A 的慢探测绝不吞掉切到账号 B 时的目录刷新；变更检测同时比对 `id`、`name` 与 `efforts`。
+1. **按账号 key 独立 single-flight 刷新**：`ModelCatalog` 用 `refreshingByKey: Map<accountKey, Promise<void>>` 保证一次慢探测不会被并发的刷新重复触发（单账号下只有一个 key，重新登录即换 key）；变更检测同时比对 `id`、`name` 与 `efforts`。
 2. **收口于一次 `notifyPicker()`**：
    - 插件只驱动一个账号，因此不再存在切号钩子（`onAccountSwitch` 已随账号池移除）。目录刷新由 OAuth 完成、refresh-token 导入、`clearCooldown` 与手动刷新触发一次 `forceRefreshAndNotify()`，HTTP 路由层不重复调用第二次。
    - **OAuth 登录 / 重登 / 导入必刷新**：`PoolAuthFlow.finishWithCode`（全部三个分支：新账号、重认证、主账号）与 `importRefreshToken` 完成后均触发目录刷新与 `notifyPicker()`。
@@ -56,8 +56,8 @@ DSH 前端 `ModelCatalogDirectory.load()` 在首次加载（`status === 'ready'`
   - `recordFailure()` / `updateAccountQuotas()` 对冷却的自愈同样按模型族边界校验，绝不跨族劫持 `argon` / `anthropic` / `openai`。
   - UI 将「当前使用」「冷却中」「清除冷却」直接嵌入对应模型族分组内，不存在账号级「设为当前」控件（单账号无需置顶）。
 - `selectSessionAccount()` 中：
-  - `stickyAccount()` 仅在会话上次绑定模型属于同一 `modelFamilyOf(b.model)` 时复用同族粘性账号（例如会话 A 选 `gemini-pro-orchestrator-neon` 在 `google` 池内轮换，会话 B 选 `gemini-4-argon` 在 `argon` 池内独立轮换，互不串扰）。
-  - 若用户对该模型族显式切号发生在旧会话绑定更新时间之后（`Math.max(manualPinAt, manualPinAtByFamily[family]) > binding.updatedAt`），该同族会话**立即跟随用户新选账号**，不再被旧会话亲和拉回；且 `stickyAccount` 命中旧会话亲和时**绝不反向覆写全局其他族的 `activeAccountIds`**（`lastActiveAccountId` 亦受 `family === 'google' || !lastActiveAccountId` 守卫）。
+  - `stickyAccount()` 只回答「主账号此刻还能不能服务该族/模型」——会话键已不再参与选择，因为没有第二个账号可换（`_sessionKey`）。
+  - 账号不可用时没有「跟随用户新选账号」这一步：`selectSessionAccount()` 直接进入重置等待或按失败分类报错。
 - `syncSessionModel()` 兼容 `dsh-agent` 真实接口 `(await ctx.agents.resolve(sessionId))?.model?.select(...)` 与持久事件追加。
 
 ## 5. `--effort` 档位拒绝自愈（issue #67 / #115）
@@ -76,7 +76,7 @@ DSH 前端 `ModelCatalogDirectory.load()` 在首次加载（`status === 'ready'`
 ## 7. 测试锚点
 
 - `test/models.test.ts`：折叠规则、按账号独立 single-flight 并发刷新、`name`/`efforts` 变更广播、`agy models` 未登录兜底输出不误标 `discovered`、`accountHasArgon` 目录优先于折叠 REST 列表。
-- `test/pool.test.ts` / `test/pool-auth.test.ts` / `test/http-contract.test.ts`：切号单次触发不双倍 spawn、429 自动切号广播、OAuth `finishWithCode` 广播、`manualPinAt` 优先于旧会话 `stickyAccount`、`/config` 修改 `defaultEffort`/`enabled` 同步刷新选择器。
+- `test/pool.test.ts` / `test/pool-auth.test.ts` / `test/http-contract.test.ts`：主账号不可用时明确失败而不是回落 `account = undefined`、429 后的族冷却与重置等待、OAuth `finishWithCode` 广播、`/config` 修改 `defaultEffort`/`enabled` 同步刷新选择器。
 
 ## 模型可见性是允许清单 + 拒绝清单两层（PR #149 / #131）
 

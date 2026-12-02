@@ -24,7 +24,7 @@ export { hasNewHumanTask } from '../provider/prompt-identity.ts'
 import { buildAgyArgs, resolveAttemptOverrides, waitForRunSettle, type AttemptDeps, type AttemptInput } from '../provider/attempt.ts'
 import { runAgyAttempt } from '../provider/attempt-outcome.ts'
 export { STATUS_NOTICE_BLOCK_INDEX, awaitWithNotices } from '../provider/notices.ts'
-export { AGY_PROMPT_SAFE_BYTES, buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserMessageAny, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
+export { buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
 import { Err, accountsShareSingleEgress, PROVIDER_ID } from '../common/types.ts'
 import { isAgyLinkNoticeSource } from '../common/agy-link-source.ts'
 import type { RunRecording } from './recording.ts'
@@ -36,7 +36,7 @@ import type { AgyAdapterDeps } from '../provider/adapter-contract.ts'
 export type { AgyAdapterDeps } from '../provider/adapter-contract.ts'
 export { parseEffortUnsupported, parseModelNotRecognized } from '../provider/effort-policy.ts'
 import { detectContinuation } from '../provider/continuation.ts'
-export { detectContinuation, toolCallIdOf } from '../provider/continuation.ts'
+export { detectContinuation } from '../provider/continuation.ts'
 
 // ---- stream() -------------------------------------------------------------
 

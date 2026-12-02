@@ -1,1 +1,1 @@
-export { inferAccountPlanTier, resolveAccountPlanTier, type PlanTierGroupLike } from '../../common/plan-tier.ts'
+export { inferAccountPlanTier, type PlanTierGroupLike } from '../../common/plan-tier.ts'

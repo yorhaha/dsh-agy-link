@@ -17,7 +17,8 @@ import type {
 import { formatChecklistMarkdown, parseChecklistSteps, summarizeChecklist } from '../../common/checklist.ts'
 import { isMirrorToolNotFoundText, MIRROR_TOOL_RELOAD_NOTICE } from '../../common/mirror-error.ts'
 import { cleanToolOutput } from '../../common/tool-output.ts'
-import { cleanResultText, pick, resultText, unwrapMcpTool, clip } from './args.ts'
+import { cleanResultText } from '../../common/tool-args.ts'
+import { pick, resultText, unwrapMcpTool, clip } from './args.ts'
 import { getGitHeadContent } from './git-head.ts'
 
 function presentTerminalCall(input: Record<string, unknown>): ToolCallView {

@@ -13,7 +13,7 @@ import { register as registerMedia } from './routes/media.ts'
 import { register as registerEmbed } from './routes/embed.ts'
 import { register as registerLease } from './routes/lease.ts'
 
-export type { WebServerLike, Route, RouteHandler, RouteRegistrar } from './respond.ts'
+export type { WebServerLike, RouteRegistrar } from './respond.ts'
 
 export function registerRoutes(webServer: WebServerLike, services: HostServices): () => void {
   const disposers: Array<() => void> = []
