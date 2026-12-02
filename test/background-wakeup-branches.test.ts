@@ -19,7 +19,11 @@ import {
   extractAttemptBackgroundSignals,
   matchesTimerCondition,
 } from '../src/features/background/schedule-parse.ts'
-import { createWatchState } from '../src/features/background/watch-state.ts'
+import {
+  createWatchState,
+  hasStandingBackgroundWork,
+  recordStandingSignals,
+} from '../src/features/background/watch-state.ts'
 import { BackgroundWakeWatcher } from '../src/features/background/watcher.ts'
 import { RunRecording } from '../src/host/recording.ts'
 import { setAgyDbDir } from '../src/runtime/agy/db/paths.ts'
@@ -421,5 +425,64 @@ describe('background wakeup watcher: lifecycle edges', () => {
     } finally {
       watcher.dispose()
     }
+  })
+})
+
+// Standing background work — a daemon handed off mid-turn, a recurring cron, or
+// an alive subagent — outlives the turn but leaves no live tool step behind, so
+// it is tracked on the session instead (upstream v0.6.123 / PR #253).
+describe('standing background work outlives the turn that started it', () => {
+  const step = (o: Record<string, unknown>) => ({
+    kind: 'step' as const, stepKey: String(o.stepKey), stepKind: 'tool' as const, text: '', ...o,
+  } as never)
+  const rec = (events: unknown[]) => ({ length: events.length, eventAt: (i: number) => events[i] as never })
+
+  test('a detached handoff is reported even though its tool call completed', () => {
+    const signals = extractAttemptBackgroundSignals(rec([
+      step({ stepKey: 'tc-daemon', state: 'DONE', rawStatus: 'completed', tool: { name: 'run_command', args: { CommandLine: 'npm run dev', IsDaemon: true }, output: 'Tool is running as a background task (task-42): npm run dev' } }),
+    ]))
+    assert.equal(signals.backgroundTools.length, 1)
+    assert.equal(signals.backgroundTools[0]?.detached, true)
+    assert.equal(signals.backgroundTools[0]?.taskId, 'task-42')
+  })
+
+  test('a plain completed command is still not background work', () => {
+    const signals = extractAttemptBackgroundSignals(rec([
+      step({ stepKey: 'tc-ls', state: 'DONE', rawStatus: 'completed', tool: { name: 'run_command', args: { CommandLine: 'ls' }, output: 'a b c' } }),
+    ]))
+    assert.equal(signals.backgroundTools.length, 0)
+  })
+
+  test('a recurring cron is reported as standing work, and a kill retires it', () => {
+    const started = extractAttemptBackgroundSignals(rec([
+      step({ stepKey: 'tc-cron', state: 'DONE', rawStatus: 'completed', text: 'Scheduled task task-9 every 15 minutes.', tool: { name: 'schedule', args: { CronExpression: '*/15 * * * *', Prompt: 'check progress' } } }),
+    ]))
+    assert.equal(started.recurringCrons.length, 1)
+    assert.equal(started.recurringCrons[0]?.taskId, 'task-9')
+
+    const st = createWatchState('sess-cron')
+    recordStandingSignals(st, started, 'acp')
+    assert.equal(hasStandingBackgroundWork(st), true)
+
+    const killed = extractAttemptBackgroundSignals(rec([
+      step({ stepKey: 'tc-cron', state: 'DONE', rawStatus: 'completed', text: 'Scheduled task task-9 every 15 minutes.', tool: { name: 'schedule', args: { CronExpression: '*/15 * * * *', Prompt: 'check progress' } } }),
+      step({ stepKey: 'tc-kill', state: 'DONE', rawStatus: 'completed', tool: { name: 'manage_task', args: { Action: 'kill', TaskId: 'task-9' } } }),
+    ]))
+    assert.deepEqual(killed.killedTaskIds, ['task-9'])
+    recordStandingSignals(st, killed, 'acp')
+    assert.equal(hasStandingBackgroundWork(st), false, 'a killed cron stops holding the session open')
+  })
+
+  test('standing work is per transport: crons only count on ACP', () => {
+    const signals = extractAttemptBackgroundSignals(rec([
+      step({ stepKey: 'tc-cron', state: 'DONE', rawStatus: 'completed', tool: { name: 'schedule', args: { CronExpression: '*/15 * * * *' } } }),
+    ]))
+    const st = createWatchState('sess-cli')
+    recordStandingSignals(st, signals, 'cli')
+    assert.equal(hasStandingBackgroundWork(st), false, 'a cron cannot survive a CLI -p exit')
+
+    const acpState = createWatchState('sess-acp')
+    recordStandingSignals(acpState, signals, 'acp')
+    assert.equal(hasStandingBackgroundWork(acpState), true)
   })
 })

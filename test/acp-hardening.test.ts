@@ -411,6 +411,92 @@ test('a pure timer keeps the ACP session retained even with no background tool',
   }
 })
 
+test('a detached daemon handoff keeps the ACP session retained', async () => {
+  const cfg = { ...defaultConfig(), transport: 'acp' as const, backgroundWakeup: true }
+  const proc = { isAlive: () => true, lastUsedAt: 0, hasOpenSession: (sid: string) => sid === 'acp-daemon', subscribeSession: () => () => {} }
+  let retained = 0
+  let released = 0
+  const watcher = new BackgroundWakeWatcher({
+    getConfig: () => cfg,
+    resolveAgent: async () => ({ status: 'idle', inbox: { nextTurn: [] }, followup: () => {} }),
+    retention: { acquire: () => { retained++; return { release: () => { released++ } } } },
+  })
+  try {
+    const rec = new RunRecording()
+    // `run_command` with IsDaemon hands the work off and COMPLETES in the same
+    // turn, so the live-tool check cannot see it — the handoff text is the only
+    // evidence that something is still running for this session.
+    rec.append({ kind: 'step', stepKey: 'step-daemon', stepKind: 'tool', state: 'DONE', rawStatus: 'completed', text: 'Tool is running as a background task (task-42): npm run dev', tool: { name: 'run_command', args: { CommandLine: 'npm run dev', IsDaemon: true } } })
+    rec.settle(null)
+    watcher.onAttemptSettled({
+      sessionKey: 'sess-daemon',
+      conversationId: 'acp-daemon',
+      transport: 'acp',
+      recording: rec,
+      failure: null,
+      superseded: false,
+      acpProcess: proc as never,
+      acpSessionId: 'acp-daemon',
+    })
+    assert.equal(retained, 1, 'a detached daemon must retain the ACP session')
+    assert.equal(watcher.status().activeWatches, 1)
+
+    // An unrelated turn that leaves nothing behind must not drop the watch, and a
+    // follow-up settle re-acquires the lease rather than letting it lapse.
+    watcher.onAttemptSettled({
+      sessionKey: 'sess-daemon',
+      conversationId: 'acp-daemon',
+      transport: 'acp',
+      recording: new RunRecording(),
+      failure: null,
+      superseded: false,
+      acpProcess: proc as never,
+      acpSessionId: 'acp-daemon',
+    })
+    assert.equal(retained, 2, 'the daemon is still standing: the new turn re-acquires the lease')
+    assert.equal(released, 1, 're-attaching releases the previous lease exactly once')
+    assert.equal(watcher.status().activeWatches, 1)
+
+    // Nothing arrives within the watch TTL: renew instead of dropping the watch,
+    // otherwise the daemon's eventual report is lost for good.
+    const st = (watcher as unknown as { sessions: Map<string, { expiresAt: number }> }).sessions.get('sess-daemon')!
+    st.expiresAt = Date.now() - 1
+    watcher.pollNow()
+    assert.equal(watcher.status().activeWatches, 1, 'a live daemon renews the watch instead of dropping it')
+  } finally {
+    watcher.dispose()
+  }
+})
+
+test('a recurring cron keeps the ACP session retained', () => {
+  const cfg = { ...defaultConfig(), transport: 'acp' as const, backgroundWakeup: true }
+  const proc = { isAlive: () => true, lastUsedAt: 0, hasOpenSession: (sid: string) => sid === 'acp-cron', subscribeSession: () => () => {} }
+  let retained = 0
+  const watcher = new BackgroundWakeWatcher({
+    getConfig: () => cfg,
+    resolveAgent: async () => ({ status: 'idle', inbox: { nextTurn: [] }, followup: () => {} }),
+    retention: { acquire: () => { retained++; return { release: () => {} } } },
+  })
+  try {
+    const rec = new RunRecording()
+    rec.append({ kind: 'step', stepKey: 'step-cron', stepKind: 'tool', state: 'DONE', rawStatus: 'completed', text: 'Scheduled task task-9 every 15 minutes.', tool: { name: 'schedule', args: { CronExpression: '*/15 * * * *', Prompt: 'check progress' } } })
+    rec.settle(null)
+    watcher.onAttemptSettled({
+      sessionKey: 'sess-cron',
+      conversationId: 'acp-cron',
+      transport: 'acp',
+      recording: rec,
+      failure: null,
+      superseded: false,
+      acpProcess: proc as never,
+      acpSessionId: 'acp-cron',
+    })
+    assert.equal(retained, 1, 'a standing cron must retain the ACP session that hosts it')
+  } finally {
+    watcher.dispose()
+  }
+})
+
 test('a wake from one background task must not drop the watch while others are still running', async () => {
   const h = acpWatcher({ present: async () => true })
   try {

@@ -13,6 +13,7 @@ import { delay } from '../../common/async.ts'
 import type { RetentionSource } from '../../domain/background/retention.ts'
 import { findBrainDir } from '../../runtime/agy/db/paths.ts'
 import { attachAcpWatch, noteAcpReport, type AcpWatchHost } from './acp-watch.ts'
+import { planAnnouncementNudge } from './announcement-nudge.ts'
 import { baselineSessionBrain, pollSessionBrainDir } from './brain-poll.ts'
 import { AGY_LINK_NOTICE_KIND, agyLinkNoticeSource } from '../../common/agy-link-source.ts'
 import {
@@ -21,13 +22,12 @@ import {
   matchesTimerCondition,
   type WakeNoticeItem,
 } from './schedule-parse.ts'
-import { createWatchState, type SessionWatchState } from './watch-state.ts'
 import {
-  buildAnnouncementNudgeText,
-  finalAssistantText,
-  hasToolActivity,
-  isInProgressAnnouncement,
-} from '../../common/announcement.ts'
+  createWatchState,
+  hasStandingBackgroundWork,
+  recordStandingSignals,
+  type SessionWatchState,
+} from './watch-state.ts'
 
 /**
  * Grace before the announcement nudge is dispatched: the settled attempt is
@@ -247,7 +247,13 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     if (brainDir) st.brainDir = brainDir
 
     const aliveSubagents = brainDir ? this.baselineBrainDir(st, brainDir) : false
-    const hasPendingTasks = signals.backgroundTools.length > 0 || aliveSubagents
+    // Detached handoffs (`IsDaemon`, "running as a background task"), recurring
+    // crons and alive subagents outlive the turn but are invisible to the live
+    // tool-step check: carry them forward on the session so the ACP watch stays
+    // armed and the process is not released as soon as this turn ends.
+    recordStandingSignals(st, signals, info.transport)
+    const hasStanding = hasStandingBackgroundWork(st)
+    const hasPendingTasks = signals.backgroundTools.length > 0 || aliveSubagents || hasStanding
     const maxScheduleDelay = signals.schedules.reduce((m, s) => Math.max(m, s.delayMs), 0)
     const watchWindow = Math.min(ttlMs, Math.max(ttlMs, maxScheduleDelay + 5_000))
 
@@ -260,6 +266,7 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
         st.schedules.size === 0
         && !st.hasActiveTasks
         && st.acpOutstanding.size === 0
+        && !hasStanding
         && st.acpReportTimer === null
         && st.acpToolGraceTimer === null
       ) {
@@ -281,7 +288,7 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     // timer used to fall through here, so the process could be reaped by the
     // pool before the timer fired and the wake was lost.
     if (info.transport === 'acp' && info.acpProcess && info.acpSessionId && keepsAcpAlive) {
-      const outstanding = signals.backgroundTools.map((t) => t.stepKey)
+      const outstanding = signals.backgroundTools.filter((t) => !t.detached).map((t) => t.stepKey)
       this.attachAcpWatch(st, info.acpProcess, info.acpSessionId, turnGen, outstanding)
     }
 
@@ -290,41 +297,20 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     }
   }
 
-  /**
-   * Repair a turn that stopped on an in-progress announcement.
-   *
-   * Observed 2026-11-23 00:46 (`session-e778203d`): agy answered
-   * "正在运行 Windows Vulkan RTX 2080 Ti 实机多场景截帧…，完成后立即审图与精修。"
-   * and finished the turn with `stop`. Nothing was left running — no live tool
-   * step, no background task, no timer — so every existing wake path stayed
-   * silent and the session sat idle for 16 hours. The user's next message was
-   * literally "好了吗".
-   *
-   * Contract: at most one nudge per turn generation, at most three per session,
-   * only when the turn had already executed tools, and only when nothing is
-   * actually outstanding (a real background task belongs to the wake path).
-   */
+  /** Repair a turn that stopped on an in-progress announcement (announcement-nudge.ts owns the policy). */
   private maybeNudgeAnnouncement(st: SessionWatchState, info: BackgroundAttemptSettledInfo): void {
-    if (this.disposed || this.opts.isArchived?.(info.sessionKey)) return
-    if (info.superseded || info.failure !== null) return
-    if (!this.opts.getConfig().enabled) return
-    if (st.announcementNudges >= MAX_ANNOUNCEMENT_NUDGES) return
-    if (st.announcementTurn === st.generation) return
-
-    const text = finalAssistantText(info.recording)
-    if (!isInProgressAnnouncement(text)) return
-    if (!hasToolActivity(info.recording)) return
-
-    // Something really is still running: the background wake path owns that
-    // turn, and a second continuation here would double-drive the same work.
-    const signals = extractAttemptBackgroundSignals(info.recording)
-    if (signals.backgroundTools.length > 0 || signals.schedules.length > 0) return
-    if (st.acpOutstanding.size > 0) return
-
+    const text = planAnnouncementNudge(st, info, {
+      disabled: this.disposed || !this.opts.getConfig().enabled,
+      ineligible: this.opts.isArchived?.(info.sessionKey) === true,
+      perSessionLimit: MAX_ANNOUNCEMENT_NUDGES,
+      nudgesSoFar: this.announcementNudges,
+      maxNudges: MAX_ANNOUNCEMENT_NUDGES,
+    })
+    if (text === null) return
     st.announcementTurn = st.generation
     st.announcementNudges += 1
     this.announcementNudges += 1
-    st.announcementPending = buildAnnouncementNudgeText(text)
+    st.announcementPending = text
     if (st.announcementTimer !== null) clearTimeout(st.announcementTimer)
     const timer = setTimeout(() => {
       st.announcementTimer = null
@@ -406,8 +392,14 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
         continue
       }
       if (st.expiresAt > 0 && now > st.expiresAt) {
-        this.clearSessionWatches(st)
-        continue
+        // A cron or daemon can outlast `backgroundWakeupTtlMinutes`; dropping the
+        // watch then would silence it for good. Renew while it is still tracked.
+        if (hasStandingBackgroundWork(st)) {
+          st.expiresAt = now + Math.max(1, cfg.backgroundWakeupTtlMinutes) * 60_000
+        } else {
+          this.clearSessionWatches(st)
+          continue
+        }
       }
       if (!st.hasActiveTasks || st.activeTurn || !st.brainDir) continue
       this.pollSessionBrain(st, st.brainDir)
@@ -417,9 +409,14 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
 
   private pollSessionBrain(st: SessionWatchState, brainDir: string): void {
     const delivered = st.acpLastReport === '' ? [] : [st.acpLastReport]
-    const res = pollSessionBrainDir(st, brainDir, (item) => this.enqueueWake(st, item), delivered)
+    const res = pollSessionBrainDir(st, brainDir, (item) => {
+      if (item.kind === 'task-log' && item.sender) st.detachedTasks.delete(item.sender.toLowerCase())
+      this.enqueueWake(st, item)
+    }, delivered)
     if (res.stoppedByServer) {
       st.hasActiveTasks = false
+      st.detachedTasks.clear()
+      st.recurringCrons.clear()
       this.releaseAcp(st)
     }
   }
@@ -520,7 +517,7 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
       // wake is not the end of the turn's work: an 18s command and a subagent
       // each report separately, and releasing here dropped every report after
       // the first (the timer wake beat the command's own completion).
-      if (st.schedules.size === 0 && st.acpOutstanding.size === 0) {
+      if (st.schedules.size === 0 && st.acpOutstanding.size === 0 && !hasStandingBackgroundWork(st)) {
         st.hasActiveTasks = false
         this.releaseAcp(st)
       }
@@ -544,6 +541,8 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     st.expiresAt = 0
     this.cancelAnnouncementNudge(st)
     st.acpOutstanding.clear()
+    st.detachedTasks.clear()
+    st.recurringCrons.clear()
     st.pendingNotices = []
     st.acpReportText = ''
     st.acpReportGen = 0
