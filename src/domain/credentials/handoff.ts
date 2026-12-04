@@ -20,6 +20,11 @@ export interface SlotHandoff {
   onFirstEvent(): void
   /** The run ended (or was abandoned) before the first event. */
   dispose(): void
+  /**
+   * Disarm this hand-off without releasing the lease — the credential moved to
+   * a NEW attempt (ACP -> CLI fallback), whose own hand-off now owns the timer.
+   */
+  cancel(): void
   /** True once the lease was handed back. */
   released(): boolean
   /** True when the timeout (not the first event) triggered the hand-off. */
@@ -45,6 +50,7 @@ export function armSlotHandoff(opts: {
   const log = opts.log ?? ((): void => {})
   let done = false
   let byTimeout = false
+  let cancelled = false
   let timer: NodeJS.Timeout | null = null
   const clear = (): void => {
     if (timer !== null) {
@@ -53,7 +59,7 @@ export function armSlotHandoff(opts: {
     }
   }
   const fire = (reason: 'first-event' | 'timeout' | 'run-end'): void => {
-    if (done) return
+    if (done || cancelled) return
     done = true
     clear()
     try {
@@ -79,6 +85,11 @@ export function armSlotHandoff(opts: {
   return {
     onFirstEvent: (): void => fire('first-event'),
     dispose: (): void => fire('run-end'),
+    cancel: (): void => {
+      if (done) return
+      cancelled = true
+      clear()
+    },
     released: (): boolean => done,
     timedOut: (): boolean => byTimeout,
   }

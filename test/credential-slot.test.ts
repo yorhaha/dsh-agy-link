@@ -1247,6 +1247,20 @@ test('armSlotHandoff releases the lease on the first event', () => {
   assert.equal(released, 1)
 })
 
+test('armSlotHandoff cancel disarms the timer without releasing the lease', async () => {
+  let released = 0
+  const handoff = armSlotHandoff({ release: () => { released += 1 }, timeoutMs: 10 })
+  handoff.cancel()
+  await new Promise<void>((resolve) => setTimeout(resolve, 40))
+  assert.equal(released, 0, 'a re-armed hand-off must not hand the slot back')
+  assert.equal(handoff.released(), false)
+  assert.equal(handoff.timedOut(), false)
+  // The cancelled object is finished: a late dispose must not release the lease
+  // the NEW hand-off owns.
+  handoff.dispose()
+  assert.equal(released, 0)
+})
+
 test('armSlotHandoff hands the slot back on timeout when no event arrives', async () => {
   let released = 0
   const handoff = armSlotHandoff({ release: () => { released += 1 }, timeoutMs: 10 })

@@ -35,6 +35,10 @@ export function createAttemptSlot(
     releaseOnce,
     armHandoff: () => {
       if (credentialLease === undefined) return null
+      // Disarm the previous transport's hand-off (ACP -> CLI fallback) without
+      // releasing the lease: a stale 45 s timer firing mid-CLI-boot would hand the
+      // machine-wide slot back before the new process reads its credential.
+      handoff?.cancel()
       handoff = armSlotHandoff({
         release: () => {
           try {
