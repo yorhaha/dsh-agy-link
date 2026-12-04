@@ -526,10 +526,13 @@ export function persistBindingOnResult(
   // actually wrote to beats the binding we entered with.
   const finalId = ev.conversationId || recorder.streamCid || input.binding?.conversationId
   if (!finalId) return
+  const stored = deps.store.get(input.sessionAccountKey)
   const prevCount = Math.max(
     input.binding?.lastMessageCount ?? 0,
-    deps.store.get(input.sessionAccountKey)?.lastMessageCount ?? 0,
+    stored?.lastMessageCount ?? 0,
   )
+  // Same high-water rule as finalize.writeSuccessBinding (#273).
+  const watermarkBaseline = (input.binding?.conversationId ?? stored?.conversationId) === finalId ? prevCount : 0
   warnWatermarkDrop({
     ...(deps.log ? { log: deps.log } : {}),
     source: 'persistBindingOnResult',
@@ -546,7 +549,7 @@ export function persistBindingOnResult(
   const resolvedCwd = input.binding?.cwd || input.workspaceRoot
   deps.store.set(input.sessionAccountKey, {
     conversationId: finalId,
-    lastMessageCount: input.messages.length,
+    lastMessageCount: Math.max(watermarkBaseline, input.messages.length),
     updatedAt: Date.now(),
     model: input.activeModel,
     ...(mergedImages && mergedImages.length > 0 ? { sentImageIds: mergedImages } : {}),

@@ -153,10 +153,17 @@ function writeSuccessBinding(input: FinalizeInput): void {
   // longer exists — the exact "silently opens an empty page" failure.
   const finalId = input.conversationId ?? input.binding?.conversationId
   if (!finalId) return
+  const stored = input.store.get(input.sessionAccountKey)
   const prevCount = Math.max(
     input.binding?.lastMessageCount ?? 0,
-    input.store.get(input.sessionAccountKey)?.lastMessageCount ?? 0,
+    stored?.lastMessageCount ?? 0,
   )
+  // The watermark is a HIGH-WATER mark for THIS conversation (#273): a turn whose
+  // message list is momentarily shorter (telemetry pruning, an aux hop's borrowed
+  // prefix) must not move it down, or the compaction heuristic can never trip
+  // again. A conversation change starts from zero — the old mark says nothing
+  // about the new conversation.
+  const watermarkBaseline = (input.binding?.conversationId ?? stored?.conversationId) === finalId ? prevCount : 0
   warnWatermarkDrop({
     ...(input.log ? { log: input.log } : {}),
     source: 'writeSuccessBinding',
@@ -170,7 +177,7 @@ function writeSuccessBinding(input: FinalizeInput): void {
   const resolvedCwd = input.binding?.cwd || input.cwd
   input.store.set(input.sessionAccountKey, {
     conversationId: finalId,
-    lastMessageCount: input.messages.length,
+    lastMessageCount: Math.max(watermarkBaseline, input.messages.length),
     updatedAt: Date.now(),
     model: input.activeModel,
     sentImageIds: mergeSentImageIds(input.binding?.sentImageIds, input.newlySentImageIds),

@@ -230,7 +230,11 @@ export class AgyAdapter extends LlmAdapter {
     const policy = purposePolicy(ctx)
     // DSH synthetic lifecycle continuations: short-circuit on goal completion
     // or dismissed plan review; approved/keep-planning must run agy next.
-    if (isGoalToolContinuation(options.messages) || classifyPlanToolContinuation(options.messages) === 'dismissed') {
+    // Auxiliary calls (title / compaction / review / image) borrow the main
+    // session history as a message prefix, so a synthetic turn or a live
+    // recording behind that prefix belongs to the main conversation and must not
+    // decide this background call's outcome or replay the wrong run (#262).
+    if (!isAux && (isGoalToolContinuation(options.messages) || classifyPlanToolContinuation(options.messages) === 'dismissed')) {
       yield { type: 'finish', reason: { kind: 'stop' } }
       return
     }
@@ -241,18 +245,18 @@ export class AgyAdapter extends LlmAdapter {
     // that re-emitted `update_goal` with the same deterministic call id on every
     // later turn and ended in `400 Duplicate 'call_id'` on HTTP providers
     // (2026-11-07 incident).
-    const liveGoal = sessionKey !== '' && this.deps.sessionGoal ? this.deps.sessionGoal(sessionKey) : undefined
-    const goalContext = resolveGoalContext(options.messages, liveGoal)
+    const liveGoal = !isAux && sessionKey !== '' && this.deps.sessionGoal ? this.deps.sessionGoal(sessionKey) : undefined
+    const goalContext = !isAux ? resolveGoalContext(options.messages, liveGoal) : null
     // PTC exposes only `run_code` directly; the goal tools then live in the tools
     // SDK, so an "is it in options.tools" test concluded "unsupported" (v0.6.118 / #233).
     const goalToolAccess = resolveHostToolAccess('update_goal', options.tools, options.system)
-    const supportsGoalUpdate: HostToolSupport = goalToolAccess === 'unavailable' ? false : goalToolAccess
-    const livePlanMode = sessionKey !== '' && this.deps.sessionPlanMode ? this.deps.sessionPlanMode(sessionKey) : undefined
+    const supportsGoalUpdate: HostToolSupport = (isAux || goalToolAccess === 'unavailable') ? false : goalToolAccess
+    const livePlanMode = !isAux && sessionKey !== '' && this.deps.sessionPlanMode ? this.deps.sessionPlanMode(sessionKey) : undefined
     const planToolAccess = resolveHostToolAccess('exit_plan_mode', options.tools, options.system)
-    const supportsPlanExit: HostToolSupport = planToolAccess === 'unavailable'
-      || !isPlanMode(options.messages, options.system, livePlanMode) ? false : planToolAccess
+    const supportsPlanExit: HostToolSupport = (isAux || planToolAccess === 'unavailable'
+      || !isPlanMode(options.messages, options.system, livePlanMode)) ? false : planToolAccess
     // Native tool mirroring continuation spans (v0.3): resume live RunRecording without re-running prompt assembly.
-    const continuation = detectContinuation(options.messages)
+    const continuation = isAux ? null : detectContinuation(options.messages)
     if (continuation !== null) {
       const rec = this.deps.runs.get(continuation.runId)
       // Do not re-drive a settled recording that failed account-scoped or lacks finishable events:

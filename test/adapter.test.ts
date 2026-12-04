@@ -1519,8 +1519,62 @@ test('session-title calls forward the system prompt and never force plan mode', 
   if (modeIdx !== -1) assert.notEqual(argv[modeIdx + 1], 'plan', 'title call must not inject plan mode')
 })
 
-test('ordinary turns keep dropping the system prompt while the opt-in is off', async () => {
-  const { adapter } = makeAdapter({ forwardSystemPrompt: false })
+test('an auxiliary call never reads the main goal/plan or replays a mirrored continuation', async () => {
+  // A title/compaction call carries the main session history as its message
+  // prefix, so the main conversation's live goal, its plan mode and a pending
+  // mirrored tool result all sit behind that prefix. Treating them as this
+  // call's own state short-circuited the aux call to an empty stop or replayed
+  // the main turn's recording (#262).
+  const goalReads: string[] = []
+  const planReads: string[] = []
+  const runReads: string[] = []
+  const realRuns = new RunRegistry()
+  const spiedRuns = new Proxy(realRuns, {
+    get(target, prop, receiver) {
+      if (prop === 'get') {
+        return (id: string) => {
+          runReads.push(id)
+          return target.get(id)
+        }
+      }
+      const value = Reflect.get(target, prop, receiver) as unknown
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value
+    },
+  }) as RunRegistry
+  const { adapter } = makeAdapter({ permissionMode: 'skip' }, {
+    runs: spiedRuns,
+    sessionGoal: (key: string) => {
+      goalReads.push(key)
+      return { goalId: 'g-main', revision: 1 }
+    },
+    sessionPlanMode: (key: string) => {
+      planReads.push(key)
+      return true
+    },
+  })
+  process.env.FAKE_AGY_MODE = 'ok'
+  process.env.FAKE_AGY_ARGS_FILE = join(workDir, 'args-aux-isolation.json')
+
+  const mirrorResult = {
+    role: 'user',
+    content: [{ type: 'tool-result', toolCallId: 'agytc-run-1-7', content: [] }],
+    source: { kind: 'tool', callId: 'agytc-run-1-7' },
+  } as unknown as Message
+  const chunks = await collect(adapter.stream(opts(
+    [
+      msg('user', 'Generate the session title from this JSON array of human messages:\n[{"seq":1,"text":"echo test"}]'),
+      mirrorResult,
+    ],
+    { sessionId: 'sess-aux-isolation' as never, purpose: 'session-title' } as never,
+  )))
+
+  assert.ok(chunks.length > 0, 'the aux call must run a real turn instead of stopping on the main synthetic turn')
+  assert.deepEqual(goalReads, [], 'an aux call must not read the main goal')
+  assert.deepEqual(planReads, [], 'an aux call must not read the main plan mode')
+  assert.equal(runReads.includes('run-1'), false, 'an aux call must not look up (and replay) the main mirrored run')
+})
+
+test('ordinary turns keep dropping the system prompt while the opt-in is off', async () => {  const { adapter } = makeAdapter({ forwardSystemPrompt: false })
   process.env.FAKE_AGY_MODE = 'ok'
   const argsFile = join(workDir, 'args-no-system.json')
   process.env.FAKE_AGY_ARGS_FILE = argsFile
@@ -1839,7 +1893,9 @@ test('compaction detection does not invalidate binding on minor message drop (e.
   // Binding should NOT be deleted, conversation id should be preserved
   assert.ok(argv.includes('--conversation'))
   assert.equal(argv[argv.indexOf('--conversation') + 1], initialConvId)
-  assert.equal(store.get('sess-minor-drop')?.lastMessageCount, 14)
+  // The watermark is a HIGH-WATER mark for the conversation (#273): telemetry
+  // pruning must not lower it, or the compaction heuristic could never trip again.
+  assert.equal(store.get('sess-minor-drop')?.lastMessageCount, 15)
 })
 
 test('model switch invalidates stale agy conversation binding', async () => {

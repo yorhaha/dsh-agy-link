@@ -217,12 +217,31 @@ interface ResolveBindingInput {
  * model-switch and compaction invalidation. Returns the binding to use for
  * prompt assembly plus any compaction notice to surface downstream.
  */
+/**
+ * Evidence that the history was really compacted: a non-user message or an explicit
+ * `<compacted-summary>` block. A list of only user messages is a caller that
+ * borrowed this sessionId (a one-shot), not a compacted conversation, and must
+ * neither delete the binding nor paint the compaction card (#275).
+ */
+function hasCompactionArtifact(messages: readonly Message[]): boolean {
+  return messages.some((m) => {
+    const role = (m as { role?: string }).role
+    return (role !== undefined && role !== 'user') || /<compacted-summary>/i.test(textOf(m))
+  })
+}
+
 function resolvePromptBinding(input: ResolveBindingInput): {
   binding: SessionBinding | undefined
   compactionNotice: CompactionNotice | undefined
 } {
   const { cfg, ctx, account, activeModel, currentModel, persistBinding, bindingKey, sessionAccountKey, messages, lastAssistantIdx, deps } = input
   const { sessionKey, isAux } = ctx
+
+  // A non-persisting call (title / compaction / review / image) never resumes the
+  // main conversation: reading its binding slices this prompt to a delta behind
+  // the main watermark and the compaction check below then rewrites a SMALLER
+  // watermark, after which compaction can never trip again (#273).
+  if (!persistBinding) return { binding: undefined, compactionNotice: undefined }
 
   let binding = sessionAccountKey !== '' ? deps.store.get(sessionAccountKey) : undefined
   if (binding === undefined && bindingKey !== '') {
@@ -274,12 +293,16 @@ function resolvePromptBinding(input: ResolveBindingInput): {
   // Compaction detection (ADR-013): If DSH compacted history or cleared earlier
   // turns, messages.length drops significantly below the recorded watermark.
   // Invalidate the stale agy conversation binding so a clean agy session is
-  // started and seeded with the compacted summary. Minor fluctuations (e.g.
-  // 1-2 messages removed by telemetry filtering) should NOT invalidate the
-  // binding, but simply update the watermark.
+  // started and seeded with the compacted summary. A shrink that is NOT a
+  // compaction is telemetry pruning (DSH filters steps/images out of the history
+  // it hands us); it leaves the watermark alone, because the watermark is a
+  // HIGH-WATER mark for the conversation — lowering it raises the compaction
+  // threshold forever and an oversized conversation then 403s every turn (#273).
+  // The prompt slice clamps to `messages.length` anyway.
   const lastCompactedAt = sessionKey ? deps.recentlyCompactedSessions.get(sessionKey) : undefined
   const now = Date.now()
-  const isCompacted = binding !== undefined && (!lastCompactedAt || now - lastCompactedAt > 60_000) && (
+  const isCompacted = binding !== undefined && hasCompactionArtifact(messages)
+    && (!lastCompactedAt || now - lastCompactedAt > 60_000) && (
     (messages.length <= 4 && binding.lastMessageCount >= 5) ||
     (binding.lastMessageCount > 10 && messages.length < Math.floor(binding.lastMessageCount * 0.8)) ||
     (binding.lastMessageCount <= 10 && messages.length < binding.lastMessageCount - 2)
@@ -323,9 +346,6 @@ function resolvePromptBinding(input: ResolveBindingInput): {
       deps.store.delete(sessionAccountKey)
     }
     binding = undefined
-  } else if (binding !== undefined && messages.length < binding.lastMessageCount) {
-    binding.lastMessageCount = messages.length
-    if (sessionAccountKey !== '') deps.store.set(sessionAccountKey, binding)
   }
 
   return { binding, compactionNotice }
