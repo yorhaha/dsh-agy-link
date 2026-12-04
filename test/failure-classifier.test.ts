@@ -46,6 +46,13 @@ test('auth failure over a transport error is NETWORK, otherwise AUTH', () => {
 test('hard rate limit cools the account; soft overload does not', () => {
   assert.equal(classifyFailure(c({ isRateLimit: true, consumable: false, rawErrText: '429 quota exceeded' }))?.code, Err.RATE_LIMIT)
   assert.equal(classifyFailure(c({ isRateLimit: true, consumable: false, rawErrText: 'model overloaded, high traffic' }))?.code, Err.OVERLOADED)
+  // A per-minute QPS burst (RATE_LIMIT_EXCEEDED with a reset <= 30 s) is not window
+  // quota exhaustion: cooling the account would rotate away from a healthy one.
+  const burst = '429 Too Many Requests, body: { "error": { "code": 429, "message": "You have exhausted your capacity on this model. Your quota will reset after 1s.", "status": "RESOURCE_EXHAUSTED", "details": [{ "reason": "RATE_LIMIT_EXCEEDED", "metadata": { "quotaResetDelay": "1.309933519s" } }] } }'
+  assert.equal(classifyFailure(c({ isRateLimit: true, consumable: false, rawErrText: burst }))?.code, Err.OVERLOADED)
+  // The same reason string with a long reset is still window exhaustion.
+  const window = burst.replace('reset after 1s', 'resets in 5h2m').replace('"1.309933519s"', '"5h2m1s"')
+  assert.equal(classifyFailure(c({ isRateLimit: true, consumable: false, rawErrText: window }))?.code, Err.RATE_LIMIT)
 })
 
 test('context window, eligibility, exit code, network, envelope and invalid output', () => {
