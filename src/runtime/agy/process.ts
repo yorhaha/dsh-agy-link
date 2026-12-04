@@ -148,7 +148,9 @@ export function killTree(child: ChildProcess, opts: { escalateMs?: number } = {}
   if (IS_WIN) {
     // No Unix process groups on Windows: kill the whole tree via taskkill.
     try {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      // A missing taskkill must not crash the host with an unhandled 'error'.
+      killer.on('error', () => {})
     } catch {
       try { child.kill() } catch { /* already gone */ }
     }
@@ -424,9 +426,14 @@ function awaitOutcome(
   started: number,
 ): Promise<RunOutcome> {
   return new Promise<RunOutcome>((resolve) => {
+    let exitFallback: NodeJS.Timeout | null = null
     const finish = (code: number | null, signal: NodeJS.Signals | null) => {
       if (state.settled) return
       state.settled = true
+      if (exitFallback !== null) {
+        clearTimeout(exitFallback)
+        exitFallback = null
+      }
       if (state.watchdog) clearTimeout(state.watchdog)
       if (state.turnCap) clearTimeout(state.turnCap)
       if (state.idleGraceTimer) clearTimeout(state.idleGraceTimer)
@@ -456,7 +463,18 @@ function awaitOutcome(
         durationMs: Date.now() - started,
       })
     }
-    child.on('exit', (code, signal) => finish(code, signal))
+    // Settle on 'close', not 'exit': 'exit' fires as soon as the child is gone,
+    // while buffered stdout/stderr may still be in the pipes — settling early
+    // drops the LAST lines of the run (including the `result` event, which then
+    // surfaces as "agy stream ended without a result event"). 'close' fires
+    // after stdio drained, so a bounded fallback covers the case where an
+    // inherited grandchild keeps the pipes open.
+    child.on('close', (code, signal) => finish(code, signal))
+    child.on('exit', (code, signal) => {
+      if (state.settled || exitFallback !== null) return
+      exitFallback = setTimeout(() => finish(code, signal), 1500)
+      exitFallback.unref?.()
+    })
     child.on('error', (err) => {
       state.stderr = (state.stderr + String(err)).slice(-4096)
       finish(null, null)
