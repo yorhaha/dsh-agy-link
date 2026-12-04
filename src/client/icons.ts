@@ -149,8 +149,12 @@ function isOwnNavRow(rowText: string | null | undefined, wantedLabel: string): b
 
 function navIconCss(logoUrl: string): string {
 	return [
-		`[${NAV_ICON_MARKER}] > svg { display: none !important; }`,
-		`[${NAV_ICON_MARKER}] > [class*="icon"] > svg { display: none !important; }`,
+		// A DESCENDANT match, not a child combinator (issue #266): the host wraps the
+		// default gear in a container whose class carries no `icon` token, and that
+		// nesting depth changes between DSH builds. Matching any <svg> under the
+		// marked row is safe — the row's label is text and our logo is a ::before
+		// background image, so nothing the row should paint is an inline SVG.
+		`[${NAV_ICON_MARKER}] svg { display: none !important; }`,
 		`[${NAV_ICON_MARKER}]::before {`,
 		`  content: '';`,
 		`  flex: none;`,
