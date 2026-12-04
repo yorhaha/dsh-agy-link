@@ -277,7 +277,7 @@ export function defaultConfig(): PluginConfig {
      */
     parallelSameAccount: true,
     reapOrphanMcp: true,
-    respectExternalSignIn: false,
+    respectExternalSignIn: true,
     /**
      * Cross-session cap on concurrent agy request streams. 0 = UNLIMITED
      * (default): native agy concurrency — agy is a stateless CLI and runs

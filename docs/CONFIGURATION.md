@@ -104,7 +104,7 @@ Resolution order (highest first): `DSH_AGY_*` environment variable → runtime o
 | `orchestratorExecutorEffort` | `DSH_AGY_ORCHESTRATOR_EXECUTOR_EFFORT` | `''` | Executor reasoning effort override for Orchestrator turns |
 | `cloakSystemPrompt` | `DSH_AGY_CLOAK_SYSTEM_PROMPT` | `true` | Replace DSH-specific wording/paths in injected prompts with neutral Antigravity phrasing |
 | `auxNeutralWorkspace` | `DSH_AGY_AUX_NEUTRAL_WORKSPACE` | `true` | Run auxiliary/side-channel turns (title, compaction) in a clean neutral cwd instead of leaking the user workspace |
-| `respectExternalSignIn` | `—` | `false` | Preserve a newer external standalone AGY sign-in in the Windows credential slot instead of overwriting it (#145) |
+| `respectExternalSignIn` | `—` | `true` | Preserve a newer external standalone AGY sign-in in the Windows credential slot instead of overwriting it (#145) |
 
 ## Diagnostics
 
