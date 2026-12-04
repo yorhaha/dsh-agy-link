@@ -64,5 +64,9 @@ export function readJsonBody(
       }
     })
     emitter.on?.('error', () => done({ value: {}, tooLarge: false, invalid: true }))
+    // An aborted or half-closed request never emits 'end': without these the
+    // promise never settles and the handler (and its socket) leaks.
+    emitter.on?.('aborted', () => done({ value: {}, tooLarge: false, invalid: true }))
+    emitter.on?.('close', () => done({ value: {}, tooLarge: false, invalid: true }))
   })
 }

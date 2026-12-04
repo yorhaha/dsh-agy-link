@@ -45,6 +45,20 @@ test('readJsonBody: a stream error resolves invalid (never hangs)', async () => 
   assert.equal(res.invalid, true)
 })
 
+test('readJsonBody: a request aborted mid-body resolves invalid (never hangs)', async () => {
+  const e = new EventEmitter()
+  setImmediate(() => {
+    e.emit('data', Buffer.from('{"a":'))
+    e.emit('aborted')
+  })
+  assert.deepEqual(await readJsonBody(e), { value: {}, tooLarge: false, invalid: true })
+
+  // 'close' without 'end' is the other way a dead request reports itself.
+  const closed = new EventEmitter()
+  setImmediate(() => closed.emit('close'))
+  assert.deepEqual(await readJsonBody(closed), { value: {}, tooLarge: false, invalid: true })
+})
+
 test('readJsonBody: default cap constant is positive', () => {
   assert.ok(DEFAULT_JSON_BODY_MAX_BYTES > 0)
 })

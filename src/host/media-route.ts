@@ -254,6 +254,9 @@ function sendMediaResponse(
       'Cache-Control': 'private, max-age=3600',
       'Content-Disposition': 'inline',
       'X-Content-Type-Options': 'nosniff',
+      // A partial response is still a top-level document when navigated to; the
+      // 200 path carries this CSP, so the 206 path must too.
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     });
 
     const stream = createReadStream(filePath, { start, end });
@@ -505,7 +508,14 @@ export function handleOpenFile(
     return;
   }
 
-  if (!reveal && DANGEROUS_OPEN_EXTS.has(extname(filePath).toLowerCase())) {
+  // A symlink named `readme.txt` pointing at `payload.exe` must not slip past the
+  // extension gate: check the real target too. Confinement already proved the link
+  // resolves inside an allowed root, so the realpath adds no new reach.
+  let realTarget = filePath;
+  try { realTarget = realpathSync(filePath); } catch { /* vanished between stat and open */ }
+  const rawExt = extname(filePath).toLowerCase();
+  const realExt = extname(realTarget).toLowerCase();
+  if (!reveal && (DANGEROUS_OPEN_EXTS.has(rawExt) || DANGEROUS_OPEN_EXTS.has(realExt))) {
     res.writeHead(403, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'access denied: executable file type requires reveal=1' }));
     return;

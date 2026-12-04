@@ -246,6 +246,25 @@ test('media-route: handleMediaRequest streams video with Range 206 support', () 
     assert.equal(headers['Content-Range'], 'bytes 10-29/100');
     assert.equal(headers['Content-Length'], 20);
     assert.equal(headers['Accept-Ranges'], 'bytes');
+    // A partial response is still a top-level document when navigated to.
+    assert.equal(headers['Content-Security-Policy'], "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  } finally {
+    try { rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+});
+
+test('media-route: handleOpenFile looks through a symlink before the executable gate', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-open-link-'));
+  writeFileSync(join(root, 'payload.exe'), Buffer.from('MZ'));
+  symlinkSync(join(root, 'payload.exe'), join(root, 'readme.txt'));
+  try {
+    let status = 0;
+    handleOpenFile(
+      { method: 'POST', url: '/plugins/agy-link/open?path=' + encodeURIComponent(join(root, 'readme.txt')) },
+      { writeHead(s: number) { status = s; }, end() {} } as never,
+      { workspaceRoots: [root] },
+    );
+    assert.equal(status, 403, 'a symlink named readme.txt must not launch payload.exe');
   } finally {
     try { rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
   }
