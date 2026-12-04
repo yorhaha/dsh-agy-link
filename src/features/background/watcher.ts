@@ -255,7 +255,10 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     const hasStanding = hasStandingBackgroundWork(st)
     const hasPendingTasks = signals.backgroundTools.length > 0 || aliveSubagents || hasStanding
     const maxScheduleDelay = signals.schedules.reduce((m, s) => Math.max(m, s.delayMs), 0)
-    const watchWindow = Math.min(ttlMs, Math.max(ttlMs, maxScheduleDelay + 5_000))
+    // The window must outlive the schedule it is watching, or the expiry sweep can
+    // clear the timer before it fires and the wake is lost. `min(ttl, …)` made this
+    // always `ttl`, so a delay longer than the TTL was a race against `pollAll`.
+    const watchWindow = Math.max(ttlMs, maxScheduleDelay + 15_000)
 
     const keepsAcpAlive = hasPendingTasks || signals.schedules.length > 0
     if (signals.schedules.length === 0 && !hasPendingTasks) {

@@ -288,6 +288,28 @@ describe('background wakeup watcher: lifecycle edges', () => {
     }
   })
 
+  test('the watch window outlives a schedule longer than the wakeup TTL', () => {
+    // The expiry sweep clears watches whose `expiresAt` has passed. With
+    // `min(ttl, max(ttl, delay))` the window was ALWAYS the TTL, so a timer armed
+    // for longer than the TTL raced the sweep and the wake could be dropped.
+    const watcher = new BackgroundWakeWatcher({
+      getConfig: () => ({ ...defaultConfig(), backgroundWakeup: true, backgroundWakeupTtlMinutes: 10 }),
+      resolveAgent: async () => null,
+    })
+    try {
+      const rec = new RunRecording()
+      rec.append({ kind: 'step', stepKey: 'long', stepKind: 'tool', state: 'RUNNING', text: '', tool: { name: 'schedule', args: { DurationSeconds: 3600, Prompt: 'hourly check' } } })
+      rec.settle(null)
+      watcher.onAttemptSettled({ sessionKey: 'window-1', conversationId: 'c', transport: 'cli', recording: rec, failure: null, superseded: false })
+      const st = (watcher as unknown as { sessions: Map<string, { expiresAt: number }> }).sessions.get('window-1')
+      assert.ok(st !== undefined)
+      const remainingMs = st!.expiresAt - Date.now()
+      assert.ok(remainingMs >= 3_600_000, `window must cover the 1h schedule, got ${Math.round(remainingMs / 1000)}s`)
+    } finally {
+      watcher.dispose()
+    }
+  })
+
   test('a disabled watcher ignores notices, settles, and polls', async () => {
     const watcher = new BackgroundWakeWatcher({
       getConfig: () => defaultConfig(),
