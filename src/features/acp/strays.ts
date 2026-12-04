@@ -11,7 +11,15 @@
 // The reaper reconciles the process table against what the pool tracks. It only
 // ever looks at DIRECT children of this host, so a second DSH instance (or an
 // `agy` started from a terminal) is never a target.
+//
+// OWNERSHIP (2026-12-04): "direct child of this host" is necessary but NOT
+// sufficient. Every plugin inside the same host spawns its `agy acp` from that
+// same process, so a sibling plugin's server matched this pattern and was reaped
+// as a stray. A candidate must also prove this plugin spawned it: its
+// `--log-file` points into our own log directory (see ownership.ts). The marker
+// only ever proves ownership; it never identifies somebody else's process.
 import { readProcessTable, terminatePid, type ProcessRow } from '../../runtime/agy/process-table.ts'
+import { isOwnedAcpCommandLine } from './ownership.ts'
 
 /** `agy [.exe] acp <args>` — never a `-p` CLI run and never a `--log-file …/acp-…`. */
 const ACP_INVOCATION = /(?:^|[\s"'/\\])agy(?:\.exe)?["']?\s+acp(?:\s|"|$)/i
@@ -27,7 +35,7 @@ export interface StrayScanInput {
   trackedPids: ReadonlySet<number>
 }
 
-/** Direct `agy acp` children of `parentPid` that the pool no longer knows about. */
+/** Direct `agy acp` children of `parentPid` that this plugin spawned and no longer knows about. */
 export function selectStrayAcpProcesses(rows: readonly ProcessRow[], input: StrayScanInput): number[] {
   const out: number[] = []
   for (const row of rows) {
@@ -35,6 +43,9 @@ export function selectStrayAcpProcesses(rows: readonly ProcessRow[], input: Stra
     if (row.parentPid !== input.parentPid) continue
     if (input.trackedPids.has(row.pid)) continue
     if (!isAcpCommandLine(row.commandLine)) continue
+    // A sibling plugin's `agy acp` is not ours to kill: it must prove it was
+    // spawned here before it counts as a stray.
+    if (!isOwnedAcpCommandLine(row.commandLine)) continue
     out.push(row.pid)
   }
   return out

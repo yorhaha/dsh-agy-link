@@ -3,7 +3,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EventEmitter } from 'node:events'
+import { join } from 'node:path'
 import { AcpSessionPool } from '../src/features/acp/pool.ts'
+import { ownedAcpLogDir } from '../src/features/acp/ownership.ts'
 import type { AcpProcess } from '../src/features/acp/client.ts'
 import type { StrayDeps } from '../src/features/acp/strays.ts'
 import type { ProcessRow } from '../src/runtime/agy/process-table.ts'
@@ -23,14 +25,21 @@ function fakeProc(pid: number): AcpProcess {
   }) as unknown as AcpProcess
 }
 
-function row(pid: number, parentPid: number): ProcessRow {
-  return { pid, parentPid, startedAtMs: 1, commandLine: '/usr/local/bin/agy acp --disable-telemetry' }
+function row(pid: number, parentPid: number, logFile = join(ownedAcpLogDir(), 'acp-fixture.log')): ProcessRow {
+  return { pid, parentPid, startedAtMs: 1, commandLine: `/usr/local/bin/agy acp --disable-telemetry --log-file ${logFile}` }
 }
 
 test('status() counts tracked + draining + stray servers instead of only the pool map', () => {
   const killed: number[] = []
   const strays: StrayDeps = {
-    list: () => [row(11_000, process.pid), row(11_001, process.pid), row(12_345, 1)],
+    list: () => [
+      row(11_000, process.pid),
+      row(11_001, process.pid),
+      row(12_345, 1),
+      // A sibling plugin's server: a direct child of this host, but its log file
+      // is not ours, so it is never a stray.
+      row(11_002, process.pid, join('/tmp', 'sibling-plugin', 'logs', 'acp-1.log')),
+    ],
     kill: (pid) => killed.push(pid),
   }
   const pool = new AcpSessionPool({
@@ -44,7 +53,7 @@ test('status() counts tracked + draining + stray servers instead of only the poo
     pool.acquireProcess({ bin: '/usr/local/bin/agy', cwd: '/tmp', mode: 'skip', sandbox: false, agent: '' })
     const status = pool.status()
     assert.equal(status.activeProcesses, 1)
-    // Two strays are children of THIS host; 12_345 belongs to pid 1 (not ours).
+    // Two strays are children of THIS host and carry our log marker; 12_345 belongs to pid 1.
     assert.equal(status.strayProcesses, 2)
     assert.deepEqual([...status.strayPids].sort((a, b) => a - b), [11_000, 11_001])
     assert.deepEqual(killed, [], 'reading the badge must not kill anything')

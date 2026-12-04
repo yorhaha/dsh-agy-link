@@ -448,8 +448,9 @@ export class AcpSessionPool {
    * Reconcile the machine's process table with what this pool tracks.
    *
    * `kill: false` only observes; eviction always passes `kill: true`. A stray is
-   * a DIRECT child of this host, so a second DSH instance or a terminal `agy` is
-   * never a target.
+   * a DIRECT child of this host that also proves this plugin spawned it (its
+   * `--log-file` points into our own log directory), so a second DSH instance,
+   * a terminal `agy` and a sibling plugin's server are never targets.
    */
   private sweepStrays(now: number, kill: boolean): { strays: readonly number[]; reaped: number } {
     if (this.strays === null) return { strays: [], reaped: 0 }
