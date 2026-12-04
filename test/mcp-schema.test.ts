@@ -196,6 +196,50 @@ describe('MCP bridge: no array may reach agy without `items`', () => {
     const twice = enforceArrayItems(once)
     assert.deepEqual(twice, once)
   })
+
+  it('never treats a properties/$defs map as a schema node named `items`', () => {
+    // A tool whose parameter is literally named `items` (create_user_todos does
+    // exactly this) exposed the map itself as an array node: the walker added
+    // `type: 'array'` to `properties`, corrupting the whole declaration.
+    const todoLike = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: { type: 'object', properties: { title: { type: 'string' } } },
+        },
+      },
+      required: ['items'],
+    }
+    const enforced = enforceArrayItems(structuredClone(todoLike))
+    assert.deepEqual(enforced, todoLike, 'a well-formed tool must pass through untouched')
+
+    const objectNamedItems = {
+      type: 'object',
+      properties: { items: { type: 'object', properties: { n: { type: 'number' } } } },
+    }
+    assert.deepEqual(enforceArrayItems(structuredClone(objectNamedItems)), objectNamedItems)
+    assert.deepEqual(findArraysMissingItems(objectNamedItems), [], 'a property named `items` is not an array violation')
+  })
+
+  it('still fills items for an array that is the VALUE of a property named items', () => {
+    const broken = { type: 'object', properties: { items: { type: 'array' } } }
+    assert.deepEqual(findArraysMissingItems(broken), ['properties.items'])
+    const fixed = enforceArrayItems(structuredClone(broken)) as { properties: Record<string, Record<string, unknown>> }
+    assert.deepEqual(fixed.properties.items, { type: 'array', items: { type: 'string' } })
+    assert.equal(fixed.properties.type, undefined, 'the map must not gain a `type` key')
+  })
+
+  it('keeps $defs and definitions maps out of the array walk', () => {
+    const schema = {
+      type: 'object',
+      properties: { body: { $ref: '#/$defs/items' } },
+      $defs: { items: { type: 'array', items: { type: 'string' } } },
+      definitions: { properties: { type: 'object', properties: { a: { type: 'string' } } } },
+    }
+    assert.deepEqual(findArraysMissingItems(schema), [])
+    assert.deepEqual(enforceArrayItems(structuredClone(schema)), schema)
+  })
 })
 
 describe('Gemini enum hygiene', () => {
