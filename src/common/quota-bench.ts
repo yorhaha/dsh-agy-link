@@ -2,6 +2,7 @@
 // domain scheduling, host commands, and client UI so every surface derives
 // account availability from a single source of truth.
 import {
+  accountHasArgon,
   argonSharesGoogleGroup,
   effectiveFamilyCooldown,
   isTerminalAuthError,
@@ -126,7 +127,11 @@ export function isFamilyCooling(acc: ManagedAccount, family: ModelFamily, now: n
 export function accountKnownFamilies(acc: ManagedAccount): QuotaFamily[] {
   return QUOTA_FAMILIES.filter((fam) => {
     if (fam === 'argon') {
-      return acc.quotas?.argon !== undefined || (!argonSharesGoogleGroup(acc) && acc.cooldowns?.argon !== undefined)
+      // A bare `cooldowns.argon` entry is NOT evidence that the account has an
+      // Argon book: Argon is retired from the current line-up, so such an entry
+      // can only come from a model/role the account can never serve again — a
+      // Free-tier card then rendered a phantom "Argon · — · 冷却中" row.
+      return !argonSharesGoogleGroup(acc) && accountHasArgon(acc)
     }
     return acc.quotas?.[fam] !== undefined || acc.cooldowns?.[fam] !== undefined
   })

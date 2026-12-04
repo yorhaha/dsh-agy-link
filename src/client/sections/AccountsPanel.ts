@@ -8,7 +8,7 @@
 // on top, one row per quota family, and a quiet disclosure for model detail.
 
 import { accountHasFamilyAccess, buildAccountModelRows, type AccountModelDisplayItem } from '../../common/account-models.ts';
-import { argonSharesGoogleGroup, type AccountPlanTier, type AccountPoolData, type ManagedAccount } from '../../common/pool-types.ts';
+import { accountHasArgon, argonSharesGoogleGroup, type AccountPlanTier, type AccountPoolData, type ManagedAccount } from '../../common/pool-types.ts';
 import { resolveFamilyActiveIds } from './active-account-ids.ts';
 import { accountDisplayAlias as aliasOf, type AliasTranslator } from './account-alias.ts';
 import { resolveAccountPlanTier } from '../../common/plan-tier.ts';
@@ -16,7 +16,6 @@ import {
 	accountAuthState,
 	isAccountFullyCooling,
 	isFamilyCooling,
-	isFamilyInCooldown,
 	type AccountAuthState,
 	type QuotaFamily,
 } from '../../common/quota-bench.ts';
@@ -73,10 +72,22 @@ interface CardCtx {
 }
 
 /** A family the account cannot use renders nothing at all. */
-function visibleFamilies(acc: ManagedAccount, hasClaude: boolean, hasOpenAi: boolean, now: number): Array<{ label: string; key: 'google' | 'argon' | 'anthropic' | 'openai' }> {
+function visibleFamilies(
+	acc: ManagedAccount,
+	hasClaude: boolean,
+	hasOpenAi: boolean,
+	discovered: ReadonlyArray<{ id: string }> | undefined,
+): Array<{ label: string; key: 'google' | 'argon' | 'anthropic' | 'openai' }> {
 	const out: Array<{ label: string; key: 'google' | 'argon' | 'anthropic' | 'openai' }> = [{ label: 'Gemini', key: 'google' }];
-	const argonCooling = isFamilyInCooldown(acc, 'argon', now);
-	if (acc.quotas.argon || (!argonSharesGoogleGroup(acc) && argonCooling)) out.push({ label: 'Argon', key: 'argon' });
+	// Argon is retired from the current line-up: a leftover `cooldowns.argon` from a
+	// model this account can never serve is dead state, not a second quota book. A
+	// stale cooldown alone must not materialise a phantom "Argon · — · 冷却中" row.
+	const hasArgon = accountHasArgon(
+		acc,
+		undefined,
+		discovered !== undefined ? { source: 'discovered', models: discovered } : undefined,
+	);
+	if (!argonSharesGoogleGroup(acc) && hasArgon) out.push({ label: 'Argon', key: 'argon' });
 	if (hasClaude) out.push({ label: 'Claude', key: 'anthropic' });
 	if (hasOpenAi) out.push({ label: 'GPT-OSS', key: 'openai' });
 	return out;
@@ -273,7 +284,7 @@ export function AccountsPanel(props: AccountsPanelProps): unknown {
 			renderAuthNote(t, acc, authState),
 			quotaNote,
 			h('div', { className: 'agy-acct-body' },
-				...visibleFamilies(acc, hasClaude, hasOpenAi, now).map(({ label, key }) => {
+				...visibleFamilies(acc, hasClaude, hasOpenAi, accountModels?.[acc.id]).map(({ label, key }) => {
 					const cooling = isFamilyCooling(acc, key, now);
 					const isFamActive = Boolean(acc.enabled && authState === 'healthy' && !cooling && activeIds[key] === acc.id);
 					return renderFamilyQuotaBar(t, label, key, acc, isSyncing, {

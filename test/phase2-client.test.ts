@@ -718,4 +718,25 @@ test('AccountsPanel shows only the quota families an account has access to', () 
   const claudeCatalogTree = render(both, true, claudeCatalog)
   assert.ok(claudeCatalogTree.includes('Claude'), 'Claude bar renders from catalog')
   assert.equal(claudeCatalogTree.includes('GPT-OSS'), false, 'GPT-OSS bar hidden when absent from catalog')
+
+  // Argon is retired: a leftover cooldown from a model the account can never
+  // serve is dead state, not a second quota book. It used to render a phantom
+  // "Argon · — · 冷却中" row on a Free-tier card (2026-12-04).
+  const staleArgon = {
+    ...geminiOnly,
+    id: 'acc_free_stale_argon',
+    cooldowns: { argon: { cooldownUntil: now + 3_600_000, reason: '429', consecutiveFailures: 1 } },
+  }
+  assert.equal(render(staleArgon, false).includes('Argon'), false, 'no phantom Argon row from a stale cooldown')
+
+  // A real Argon bucket (or a discovered Argon model) still renders the row.
+  const realArgon = {
+    ...geminiOnly,
+    id: 'acc_real_argon',
+    quotas: {
+      google: { remainingFraction: 0.9, updatedAt: now },
+      argon: { remainingFraction: 0.4, updatedAt: now },
+    },
+  }
+  assert.ok(render(realArgon, false).includes('Argon'), 'an authoritative Argon bucket still renders its bar')
 })

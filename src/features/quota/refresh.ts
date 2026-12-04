@@ -12,7 +12,7 @@ import type {
   QuotaUnavailableReason,
   QuotaUnavailableState,
 } from '../../common/pool-types.ts'
-import { quotaSummarySuppressed } from '../../common/pool-types.ts'
+import { accountHasArgon, quotaSummarySuppressed } from '../../common/pool-types.ts'
 import { QUOTA_FREE_TIER_RETRY_MS, QUOTA_LICENSE_RETRY_MS, QUOTA_SUMMARY_REFUSED_RETRY_MS } from '../../common/timeouts.ts'
 import type { AuthEvidence } from '../../domain/accounts/evidence.ts'
 import { shouldReleaseOrphanedCooldown, summaryHasArgonGroup } from '../../domain/quota/buckets.ts'
@@ -186,6 +186,7 @@ export async function refreshAccountQuotaPipeline(
           groupPresent: false,
           groupSeenBefore,
           hasCooldown: account.cooldowns?.argon !== undefined,
+          familyImpossible: !accountHasArgon(account, deps.pool),
         })) {
           deps.pool.clearCooldown(account.id, 'argon')
         }
@@ -389,6 +390,10 @@ export async function refreshAccountQuotaPipeline(
         groupPresent: false,
         groupSeenBefore,
         hasCooldown: account.cooldowns?.argon !== undefined,
+        familyImpossible: !accountHasArgon(account, deps.pool, {
+          source: 'discovered',
+          models: Object.keys(modelsCatalog).map((id) => ({ id })),
+        }),
       })) {
         deps.pool.clearCooldown(account.id, 'argon')
       }

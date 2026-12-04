@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { AccountPoolManager } from '../src/host/pool.ts'
+import { AccountPoolManager, maskProxyCredentials } from '../src/host/pool.ts'
 import { QuotaService, agyUserAgent, detectEmailFromAgyLogs, staggerJitterMs, isStale5hBucket, mergeFallbackFamilyQuota, normalizeStoredToken, pickFamilyQuota, sameCredentialGrant, sameQuotaWindow, shouldReleaseOrphanedCooldown, summaryHasArgonGroup } from '../src/host/quota.ts'
 import { shouldPollAccount, type ManagedAccount } from '../src/common/pool-types.ts'
 import { writeAgyTokenFile, parsePastedCode, generatePkce } from '../src/host/oauth.ts'
@@ -1410,6 +1410,15 @@ test('summaryHasArgonGroup detects the dedicated Argon bucket across group shape
   assert.equal(summaryHasArgonGroup([]), false)
 })
 
+test('a proxy URL reaches the browser with its credentials masked', () => {
+  assert.equal(maskProxyCredentials('http://alice:s3cret@proxy.local:8080'), 'http://alice:***@proxy.local:8080')
+  assert.equal(maskProxyCredentials('socks5://bob:hunter2@10.0.0.2:1080'), 'socks5://bob:***@10.0.0.2:1080')
+  assert.equal(maskProxyCredentials('http://user@proxy.local:8080'), 'http://user:***@proxy.local:8080')
+  // Nothing to hide: returned unchanged.
+  assert.equal(maskProxyCredentials('http://proxy.local:8080'), 'http://proxy.local:8080')
+  assert.equal(maskProxyCredentials(''), '')
+})
+
 test('shouldReleaseOrphanedCooldown never fires for an account that never had an Argon bucket', () => {
   // Reviewer-reported regression: the first draft cleared the argon cooldown on
   // every authoritative poll that lacked the group 鈥?true for free-tier and every
@@ -1433,6 +1442,27 @@ test('shouldReleaseOrphanedCooldown never fires for an account that never had an
   // Still reported -> nothing to release.
   assert.equal(shouldReleaseOrphanedCooldown({
     summaryAuthoritative: true, groupPresent: true, groupSeenBefore: true, hasCooldown: true,
+  }), false)
+
+  // Argon is retired from the line-up: on an account that can NEVER serve the
+  // family the cooldown is dead state (eligibility already says `unsupported`
+  // before it looks at the cooldown), so it is released even though the account
+  // never reported a dedicated bucket — otherwise the console renders a phantom
+  // "Argon · — · 冷却中" row forever (2026-12-04).
+  assert.equal(shouldReleaseOrphanedCooldown({
+    summaryAuthoritative: true,
+    groupPresent: false,
+    groupSeenBefore: false,
+    hasCooldown: true,
+    familyImpossible: true,
+  }), true)
+  // A family the account CAN serve keeps its genuine 429 cooldown.
+  assert.equal(shouldReleaseOrphanedCooldown({
+    summaryAuthoritative: true,
+    groupPresent: false,
+    groupSeenBefore: false,
+    hasCooldown: true,
+    familyImpossible: false,
   }), false)
 
   // No cooldown to release -> no pointless persist().

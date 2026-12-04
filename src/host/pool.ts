@@ -31,6 +31,18 @@ import { detectSystemProxy } from './wincred.ts'
 export { defaultPoolDir } from '../domain/accounts/paths.ts'
 export type { AccountIneligibilityReason }
 
+/** Hide the credentials embedded in a proxy URL (`http://user:pass@host` -> `http://user:***@host`). */
+export function maskProxyCredentials(proxyUrl: string): string {
+  const at = proxyUrl.lastIndexOf('@')
+  if (at < 0) return proxyUrl
+  const schemeEnd = proxyUrl.indexOf('://')
+  const userinfoStart = schemeEnd < 0 ? 0 : schemeEnd + 3
+  if (at < userinfoStart) return proxyUrl
+  const user = proxyUrl.slice(userinfoStart, at).split(':')[0] ?? ''
+  const scheme = schemeEnd < 0 ? '' : proxyUrl.slice(0, schemeEnd + 3)
+  return `${scheme}${user}:***@${proxyUrl.slice(at + 1)}`
+}
+
 export class AccountPoolManager {
   private data: AccountPoolData
   private readonly baseDir: string
@@ -100,7 +112,7 @@ export class AccountPoolManager {
     const sysProxy = defaultProxy || detectSystemProxy()
     return {
       ...this.data,
-      ...(sysProxy ? { systemProxy: sysProxy } : {}),
+      ...(sysProxy ? { systemProxy: maskProxyCredentials(sysProxy) } : {}),
     }
   }
 
