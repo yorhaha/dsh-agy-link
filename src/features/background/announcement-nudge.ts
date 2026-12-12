@@ -56,7 +56,7 @@ export function planAnnouncementNudge(
 
   // Something really is still running: the background wake path owns that
   // turn, and a second continuation here would double-drive the same work.
-  const signals = extractAttemptBackgroundSignals(info.recording)
+  const signals = extractAttemptBackgroundSignals(info.recording, Date.now(), info.conversationId)
   if (signals.backgroundTools.length > 0 || signals.schedules.length > 0) return null
   if (info.transport === 'acp' && signals.recurringCrons.length > 0) return null
   if (st.acpOutstanding.size > 0 || hasStandingBackgroundWork(st)) return null

@@ -6,11 +6,12 @@
 // one implementation. Visuals are class-driven (`agy-bar`, `agy-fam`), so a
 // future surface cannot drift by copying inline styles.
 
+import { bindVerificationAccountHint } from '../../common/action-url.ts';
 import { effectiveFamilyCooldown, modelFamilyOf, type ManagedAccount } from '../../common/pool-types.ts';
 import { isFamilyCooling } from '../../common/quota-bench.ts';
 import { computeQuotaPacing } from '../../common/quota-pacing.ts';
 import type { AgyLocaleKey } from '../locales.ts';
-import { h } from '../react.ts';
+import { h, useState } from '../react.ts';
 import { agyGlyph } from '../agy-glyph.ts';
 import { brandIcon, FAMILY_BRAND } from '../icons.ts';
 import { Button } from '../ui/Button.ts';
@@ -260,6 +261,36 @@ function formatSnapshotStamp(ms: number): string {
 	return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
 }
 
+function CopyVerifyLinkButton(props: { t: Translate; url: string }): unknown {
+	const { t, url } = props;
+	const [copied, setCopied] = useState(false);
+	const copy = () => {
+		const clip = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } }).navigator?.clipboard;
+		if (!clip) return;
+		void clip.writeText(url).then(() => {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1800);
+		}).catch(() => undefined);
+	};
+	return h('button', {
+		type: 'button',
+		onClick: copy,
+		title: t('quota.copyVerifyLink'),
+		style: {
+			background: 'transparent',
+			border: '1px solid currentColor',
+			borderRadius: '4px',
+			color: 'inherit',
+			cursor: 'pointer',
+			fontSize: '11px',
+			fontWeight: 600,
+			lineHeight: 1.2,
+			marginLeft: '6px',
+			padding: '1px 6px',
+		},
+	}, copied ? t('quota.verifyLinkCopied') : t('quota.copyVerifyLink'));
+}
+
 /**
  * One note for an account whose last refresh produced no authoritative
  * snapshot.
@@ -291,7 +322,8 @@ export function renderQuotaUnavailableNote(t: Translate, acc: ManagedAccount): u
 		: `quota.unavailable.${state.reason}`;
 	const reason = t(reasonKey as AgyLocaleKey);
 	const isCritical = state.reason === 'validation_required' || state.reason === 'tos_violation';
-	const actionUrl = typeof state.actionUrl === 'string' && state.actionUrl.startsWith('https://') ? state.actionUrl : undefined;
+	const rawActionUrl = typeof state.actionUrl === 'string' && state.actionUrl.startsWith('https://') ? state.actionUrl : undefined;
+	const actionUrl = rawActionUrl ? bindVerificationAccountHint(rawActionUrl, acc.email) : undefined;
 	return h('div', {
 		key: 'agy-quota-unavailable',
 		className: 'agy-note',
@@ -307,6 +339,9 @@ export function renderQuotaUnavailableNote(t: Translate, acc: ManagedAccount): u
 					rel: 'noopener noreferrer',
 					style: { marginLeft: '6px' },
 				}, t('quota.verifyNow'))
+				: null,
+			actionUrl
+				? h(CopyVerifyLinkButton, { t, url: actionUrl })
 				: null,
 			oldest > 0
 				? h('span', { style: { marginLeft: '2px' } }, t('quota.unavailableSince', { time: formatSnapshotStamp(oldest) }))

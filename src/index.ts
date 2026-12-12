@@ -29,6 +29,7 @@ import { scheduleBootMaintenance } from './host/boot-maintenance.ts'
 import { closeProxyAgents } from './host/net.ts'
 import { setRuntimeAgyVersion } from './host/oauth.ts'
 import { createHostServices } from './host/services.ts'
+import { optionalService } from './host/optional-service.ts'
 import { registerRoutes, type WebServerLike } from './transport/http/router.ts'
 
 export const name = 'dsh-agy-link'
@@ -183,14 +184,14 @@ export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): 
   // ---- /agy and full a-prefix slash bridge commands ----
   const agyDeps = buildAgyCommandDeps({
     services,
-    goals: () => (ctx.get('goals') as GoalServiceLike | undefined) ?? ((ctx as unknown as { goals?: GoalServiceLike }).goals),
-    agents: () => (ctx.get('agents') as { get(id: unknown): unknown } | undefined) ?? ((ctx as unknown as { agents?: { get(id: unknown): unknown } }).agents),
+    goals: () => optionalService<GoalServiceLike>(ctx, 'goals'),
+    agents: () => optionalService<{ get(id: unknown): unknown }>(ctx, 'agents'),
   })
   ctx.commands.register(agyCommandDefinition(agyDeps))
   for (const def of agySlashCommandDefinitions({
     deps: () => agyDeps,
     armForcedPlan: services.armForcedPlan,
-    planMode: () => ctx.get('planMode' as never) as { enter?: (agent: unknown) => unknown } | undefined,
+    planMode: () => optionalService<{ enter?: (agent: unknown) => unknown }>(ctx, 'planMode'),
   })) {
     ctx.commands.register(def)
   }
@@ -207,10 +208,8 @@ export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): 
   const askToolDispose = { current: null as null | (() => void) }
   const mirrorToolDispose = { current: null as null | (() => void) }
   const preExecuteDispose = { current: null as null | (() => void) }
-  const resolveAgentsSvc = (): { get(id: unknown): unknown } | undefined => {
-    const svc = ctx.get('agents') as { get(id: unknown): unknown } | undefined
-    return svc ?? (ctx as unknown as { agents?: { get(id: unknown): unknown } }).agents
-  }
+  const resolveAgentsSvc = (): { get(id: unknown): unknown } | undefined =>
+    optionalService<{ get(id: unknown): unknown }>(ctx, 'agents')
   // Live liveness gate for AgyAdapter / EventMapper: never emit an `agy_tool`
   // tool-call while the plugin is disposing, before `tools` has mounted, or
   // when an agent scope's `tools.restrict({ allow })` hides `agy_tool`.
@@ -389,10 +388,10 @@ export function apply(ctx: Context, entryConfig: Record<string, unknown> = {}): 
           // fileURLToPath resolves file:/// URLs correctly on Windows
           // (URL.pathname would yield /C:/... there and break the spawn).
           const script = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
-          const toolsSvc = ctx.get('tools') as ToolsServiceLike | undefined
+          const toolsSvc = optionalService<ToolsServiceLike>(ctx, 'tools')
           const bridge = await startMcpBridge({
             bridgeScript: script,
-            tools: () => (ctx.get('tools') as ToolsServiceLike | undefined),
+            tools: () => optionalService<ToolsServiceLike>(ctx, 'tools'),
             allowlist: () => getConfig().mcpToolAllowlist,
             resolveStep: token => services.bridgeSteps.resolve(token),
             log,

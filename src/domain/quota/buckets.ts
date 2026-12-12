@@ -1,7 +1,7 @@
 // Pure quota-bucket decisions shared by the quota service: family merging,
 // dedicated-Argon-group detection, orphaned-cooldown release, window matching
 // and the unmetered-5h placeholder check. No I/O, no service state.
-import type { FamilyQuotaInfo } from '../../common/pool-types.ts'
+import type { FamilyQuotaInfo, ModelFamily } from '../../common/pool-types.ts'
 
 /**
  * When the quota-summary endpoint transiently fails, per-model fallback
@@ -183,4 +183,89 @@ export function sameQuotaWindow(a?: string, b?: string, toleranceMs = QUOTA_WIND
   const tb = Date.parse(b)
   if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false
   return Math.abs(ta - tb) <= toleranceMs
+}
+
+const GROUP_MODEL_LIST_RE = /models\s+within\s+this\s+group\s*:\s*(.+)/i
+
+/**
+ * Resolve which third-party families (`anthropic` / `openai`) belong to a 3P
+ * quota group. Trusts explicit `Models within this group: ...` member lists
+ * so a Claude-only group does not synthesize a phantom `openai` bucket (#284).
+ */
+export function thirdPartyFamiliesForGroup(
+  name: string | undefined,
+  description: string | undefined,
+): Array<'anthropic' | 'openai'> {
+  const n = (name ?? '').toLowerCase()
+  const d = (description ?? '').toLowerCase()
+  const memberMatch = GROUP_MODEL_LIST_RE.exec(d)
+  if (memberMatch?.[1]) {
+    const members = memberMatch[1]
+    const out: Array<'anthropic' | 'openai'> = []
+    if (members.includes('claude')) out.push('anthropic')
+    if (members.includes('gpt') || members.includes('openai')) out.push('openai')
+    if (out.length > 0) return out
+  }
+  const hasClaude = n.includes('claude') || d.includes('claude')
+  const hasGpt = n.includes('gpt') || d.includes('gpt') || n.includes('openai') || d.includes('openai')
+  if (hasClaude && hasGpt) return ['anthropic', 'openai']
+  if (hasClaude) return ['anthropic']
+  if (hasGpt) return ['openai']
+  return []
+}
+
+export function quotaDescriptionOmitsFamily(
+  family: ModelFamily,
+  description: string | undefined,
+): boolean {
+  if (family !== 'openai' && family !== 'anthropic') return false
+  if (typeof description !== 'string' || description.trim() === '') return false
+  const memberMatch = GROUP_MODEL_LIST_RE.exec(description)
+  if (!memberMatch?.[1]) return false
+  const members = memberMatch[1].toLowerCase()
+  if (family === 'openai') return !members.includes('gpt') && !members.includes('openai')
+  return !members.includes('claude')
+}
+
+interface AuthoritativeGroupLike {
+  name?: string
+  displayName?: string
+  description?: string
+  buckets?: readonly { id?: string; bucketId?: string; name?: string; displayName?: string }[]
+}
+
+function groupAuthoritativelyOmitsAnthropic(groups: readonly AuthoritativeGroupLike[]): boolean {
+  if (groups.length === 0) return false
+  for (const g of groups) {
+    if (!Array.isArray(g.buckets) || g.buckets.length === 0) return false
+    const title = (g.displayName ?? g.name ?? '').toLowerCase()
+    const desc = (g.description ?? '').toLowerCase()
+    const hasArgonBucket = g.buckets.some((b) =>
+      (b.bucketId ?? b.id ?? '').toLowerCase().includes('argon') || (b.displayName ?? b.name ?? '').toLowerCase().includes('argon'))
+    const isArgon = title.includes('argon') || hasArgonBucket
+    const isGoogle = !isArgon && (title.includes('gemini') || desc.includes('gemini'))
+    if (isArgon || isGoogle) continue
+    const thirdParty = thirdPartyFamiliesForGroup(g.displayName ?? g.name, g.description)
+    if (thirdParty.length === 0) return false
+    if (thirdParty.includes('anthropic')) return false
+  }
+  return true
+}
+
+/** True when an authoritative JSON CLI `/usage` payload is complete and explicitly omits Claude (#309). */
+export function cliGroupsAuthoritativelyOmitAnthropic(
+  groups: readonly AuthoritativeGroupLike[] | undefined,
+  authoritative: boolean,
+): boolean {
+  if (!authoritative || !Array.isArray(groups)) return false
+  return groupAuthoritativelyOmitsAnthropic(groups)
+}
+
+/** True when a REST `retrieveUserQuotaSummary` response has complete `groups[]` and explicitly omits Claude (#309). */
+export function summaryAuthoritativelyOmitsAnthropic(
+  summary: { groups?: readonly AuthoritativeGroupLike[] } | null,
+  summaryGroups: readonly AuthoritativeGroupLike[],
+): boolean {
+  if (!summary || !Array.isArray(summary.groups) || summary.groups.length === 0) return false
+  return groupAuthoritativelyOmitsAnthropic(summaryGroups)
 }

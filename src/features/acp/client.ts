@@ -2,7 +2,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import type { PermissionMode } from '../../common/types.ts'
-import { delay } from '../../common/async.ts'
 import { preemptAgyAutoUpdate } from '../../host/auto-updater.ts'
 import { killTree } from '../../runtime/agy/process.ts'
 import { consoleOutputEncoding, makeLineDecoder } from '../../runtime/agy/console.ts'
@@ -10,7 +9,26 @@ import { withAgyQuietEnv } from '../../runtime/agy/env.ts'
 import { awaitAuthEvidence, classifyIdentity, readAuthEmailFromLog, type AuthEvidence } from './identity.ts'
 import { extractAvailableCommands, pickPermissionOption, type AvailableCommand, type JsonRpcResponse } from './protocol.ts'
 import { runAcpTurn, type AcpPromptOptions } from './turn.ts'
-import { collectAdvertisedModelIds } from './session-models.ts'
+import { collectAdvertisedModels, extractCurrentModelId } from './session-models.ts'
+import {
+  AcpRpcError,
+  openAcpSession,
+  type AcpOpenSessionOptions,
+  type AcpOpenSessionResult,
+  type AcpSessionConfigState,
+  type AcpSessionOpenStatus,
+  type AcpSessionOpsHost,
+} from './session-ops.ts'
+export type { AcpOpenSessionOptions, AcpOpenSessionResult, AcpSessionOpenStatus }
+import {
+  ClosingSessionGuard,
+  confirmSessionClose,
+  DEFAULT_HANDOFF_CLOSE_MS,
+  DEFAULT_HANDOFF_EXIT_MS,
+  SessionClaimLock,
+  waitExitOnEmitter,
+  waitPromptSettledOnEmitter,
+} from './session-handoff.ts'
 import { buildAcpSpawnArgs, resolveAcpLogFile, spawnAcpChild } from './spawn.ts'
 
 export interface AcpProcessOptions {
@@ -39,20 +57,6 @@ export interface AcpProcessOptions {
   expectedIsolated?: boolean
 }
 
-/** How a requested session id was resolved when the session was opened. */
-export type AcpSessionOpenStatus = 'cached' | 'resumed' | 'loaded' | 'created'
-
-export interface AcpOpenSessionResult {
-  sessionId: string
-  status: AcpSessionOpenStatus
-  /**
-   * True when a resume/load was requested but the server could not prove it
-   * restored anything (a stale id or a foreign account). The caller must then
-   * rebuild the context instead of silently continuing on an empty session.
-   */
-  resumeFailed: boolean
-}
-
 /** Absolute stderr kept per process; older bytes are dropped from the front. */
 const STDERR_MAX_CHARS = 256 * 1024
 
@@ -62,6 +66,7 @@ interface PendingRpc {
   timer?: NodeJS.Timeout
   /** RPC name: lets `isBusy` tell a long turn from a short control request. */
   method: string
+  sessionId?: string
 }
 
 export class AcpProcess extends EventEmitter {
@@ -70,15 +75,13 @@ export class AcpProcess extends EventEmitter {
   private readonly pending = new Map<number, PendingRpc>()
   private readonly sessionListeners = new Map<string, Set<(u: Record<string, unknown>) => void>>()
   private readonly openSessions = new Set<string>()
-  // Last mode/model/effort actually applied per session. `set_config_option` is
-  // not idempotent on agy's side: every call logs `Switching model in session
-  // <sid> to: …` and re-runs the switch even when the value is identical (real
-  // logs show the same target three turns in a row). DSH opens the session
-  // again on every turn, so an unchanged turn used to re-apply its settings
-  // before each prompt (issue #167).
-  private readonly sessionConfigs = new Map<string, { mode: string; model: string; effort: string }>()
+  private readonly closing = new ClosingSessionGuard()
+  private readonly openClaim = new SessionClaimLock()
+  // Last mode/model/effort actually applied per session (`session/set_config_option` is not idempotent on agy).
+  private readonly sessionConfigs = new Map<string, AcpSessionConfigState>()
   /** Advertised model ids per session (atomic `${model}-${effort}` switch). */
   private readonly sessionModels = new Map<string, Set<string>>()
+  private readonly sessionCurrentModels = new Map<string, string>()
   private buffer = ''
   /**
    * Rolling stderr window plus absolute character offsets, so a failure can be
@@ -96,6 +99,7 @@ export class AcpProcess extends EventEmitter {
   private identityProbeDone = false
   private identityProbe: Promise<AuthEvidence> | null = null
   private alive = false
+  private exited = false
   private supportsInlineImages = false
   private activePrompts = 0
   private readonly rebuiltSessions = new Set<string>()
@@ -108,6 +112,10 @@ export class AcpProcess extends EventEmitter {
   }
 
   isAlive(): boolean { return this.alive && this.child !== null }
+  hasExited(): boolean { return this.exited }
+  waitForExit(timeoutMs = DEFAULT_HANDOFF_EXIT_MS, signal?: AbortSignal): Promise<boolean> {
+    return waitExitOnEmitter(this, () => this.exited, timeoutMs, signal)
+  }
   get advertisedCommands(): readonly AvailableCommand[] { return this.availableCommands }
   /** Foreground prompts own the process until completion, timeout or cancellation. */
   hasActivePrompt(): boolean { return this.activePrompts > 0 }
@@ -198,6 +206,7 @@ export class AcpProcess extends EventEmitter {
     const child = spawnAcpChild(this.opts, args, env)
     this.child = child
     this.alive = true
+    this.exited = false
     child.stdin?.on('error', () => {})
 
     const outDec = makeLineDecoder(consoleOutputEncoding())
@@ -208,6 +217,7 @@ export class AcpProcess extends EventEmitter {
       this.consumeStdout(outDec.flush() + '\n')
       this.appendStderr(errDec.flush())
       this.alive = false
+      this.exited = true
       this.child = null
       const err = new Error(`agy acp exited (code=${String(code)}, signal=${String(sig)}): ${this.stderr.slice(-240)}`)
       for (const [, p] of this.pending) {
@@ -216,8 +226,11 @@ export class AcpProcess extends EventEmitter {
       }
       this.pending.clear()
       this.openSessions.clear()
+      this.closing.clearAll()
       this.sessionConfigs.clear()
       this.sessionModels.clear()
+      this.sessionCurrentModels.clear()
+      this.emit('rpc-settled', '')
       this.emit('exit', code, sig)
     })
     child.on('error', (err) => {
@@ -257,10 +270,11 @@ export class AcpProcess extends EventEmitter {
       if (p.timer) clearTimeout(p.timer)
       const resp = msg as unknown as JsonRpcResponse
       if (resp.error) {
-        p.reject(new Error(resp.error.message || `ACP error ${resp.error.code}`))
+        p.reject(new AcpRpcError(resp.error.code, resp.error.message || `ACP error ${resp.error.code}`))
       } else {
         p.resolve(resp.result ?? {})
       }
+      this.emit('rpc-settled', p.sessionId ?? '')
       return
     }
     if (msg.method === 'session/update' && msg.params && typeof msg.params === 'object') {
@@ -278,6 +292,11 @@ export class AcpProcess extends EventEmitter {
 
   private handleServerRequest(id: number | string, method: string, params: Record<string, unknown>): void {
     if (method === 'session/request_permission') {
+      const sid = typeof params.sessionId === 'string' ? params.sessionId : ''
+      if (this.closing.isClosing(sid)) {
+        try { this.writeLine({ jsonrpc: '2.0', id, result: { outcome: { outcome: 'cancelled' } } }) } catch { /* ignore */ }
+        return
+      }
       const outcome = pickPermissionOption(params, this.opts.permissionMode)
       this.writeLine({ jsonrpc: '2.0', id, result: { outcome } })
       return
@@ -294,24 +313,64 @@ export class AcpProcess extends EventEmitter {
     this.child.stdin.write(JSON.stringify(payload) + '\n')
   }
 
-  request(method: string, params: Record<string, unknown>, timeoutMs = 60_000): Promise<Record<string, unknown>> {
+  request(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs = 60_000,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    if (signal?.aborted) {
+      return Promise.reject(new Error(`ACP request ${method} aborted`))
+    }
     this.ensureStarted()
     this.lastUsedAt = Date.now()
     const id = this.nextId++
+    const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
     return new Promise((resolve, reject) => {
-      const timer = timeoutMs > 0
+      let settled = false
+      let timer: NodeJS.Timeout | undefined
+      const cleanup = () => {
+        if (timer) { clearTimeout(timer); timer = undefined }
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort)
+      }
+      const finishResolve = (res: Record<string, unknown>) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve(res)
+      }
+      const finishReject = (err: Error) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(err)
+      }
+      const onAbort = signal
+        ? () => {
+            if (this.pending.delete(id)) this.emit('rpc-settled', sessionId ?? '')
+            finishReject(new Error(`ACP request ${method} aborted`))
+          }
+        : undefined
+      if (signal && onAbort) signal.addEventListener('abort', onAbort, { once: true })
+      timer = timeoutMs > 0
         ? setTimeout(() => {
-            if (this.pending.delete(id)) reject(new Error(`ACP request ${method} timed out after ${timeoutMs}ms`))
+            if (this.pending.delete(id)) this.emit('rpc-settled', sessionId ?? '')
+            finishReject(new Error(`ACP request ${method} timed out after ${timeoutMs}ms`))
           }, timeoutMs)
         : undefined
       timer?.unref?.()
-      this.pending.set(id, { resolve, reject, method, ...(timer ? { timer } : {}) })
+      this.pending.set(id, {
+        resolve: finishResolve,
+        reject: finishReject,
+        method,
+        ...(timer ? { timer } : {}),
+        ...(sessionId ? { sessionId } : {}),
+      })
       try {
         this.writeLine({ jsonrpc: '2.0', id, method, params })
       } catch (e) {
-        this.pending.delete(id)
-        if (timer) clearTimeout(timer)
-        reject(e instanceof Error ? e : new Error(String(e)))
+        if (this.pending.delete(id)) this.emit('rpc-settled', sessionId ?? '')
+        finishReject(e instanceof Error ? e : new Error(String(e)))
       }
     })
   }
@@ -344,159 +403,35 @@ export class AcpProcess extends EventEmitter {
     return this.initPromise
   }
 
-  /**
-   * Restore a previously persisted session. `session/resume` answering means
-   * the conversation was found under this account; `session/load` answers
-   * successfully even for an id that does not exist (it opens an EMPTY
-   * session), so a load only counts when the replay it produced carries
-   * evidence: replayed update events or a non-zero cachedReadTokens usage.
-   */
-  private async restoreSession(
-    sessionId: string,
-    cwd: string,
-  ): Promise<{ sessionId: string; status: AcpSessionOpenStatus } | null> {
-    try {
-      const r = await this.request('session/resume', { sessionId, cwd, mcpServers: [] }, 30_000)
-      const sid = typeof r.sessionId === 'string' && r.sessionId !== '' ? r.sessionId : sessionId
-      this.rememberModels(sid, r)
-      return { sessionId: sid, status: 'resumed' }
-    } catch {
-      // -32603 cannot distinguish "wrong account" from "no such session";
-      // fall through to a load and judge it by its replay evidence.
-    }
-    let replayed = 0
-    let cachedReadTokens = 0
-    const unsub = this.subscribeSession(sessionId, (u) => {
-      const kind = typeof u.sessionUpdate === 'string' ? u.sessionUpdate : ''
-      if (
-        kind === 'agent_message_chunk' || kind === 'agent_thought_chunk' ||
-        kind === 'user_message_chunk' || kind === 'tool_call' || kind === 'tool_call_update'
-      ) {
-        replayed += 1
-      }
-      if (kind === 'usage_update') {
-        const raw = u.cachedReadTokens ?? u.cache_read_tokens ?? u.cached_read_tokens
-        const n = typeof raw === 'number' ? raw : Number.NaN
-        if (Number.isFinite(n) && n > cachedReadTokens) cachedReadTokens = n
-      }
-    })
-    try {
-      const r = await this.request('session/load', { sessionId, cwd, mcpServers: [] }, 30_000)
-      const sid = typeof r.sessionId === 'string' && r.sessionId !== '' ? r.sessionId : sessionId
-      this.rememberModels(sid, r)
-      // Give the replay a moment to arrive before judging it.
-      if (replayed === 0) await delay(300)
-      if (replayed === 0 && cachedReadTokens === 0) return null
-      return { sessionId: sid, status: 'loaded' }
-    } catch {
-      return null
-    } finally {
-      unsub()
+  private sessionOpsHost(): AcpSessionOpsHost {
+    return {
+      ensureInitialized: () => this.ensureInitialized(),
+      request: (method, params, timeoutMs, signal) => this.request(method, params, timeoutMs, signal),
+      subscribeSession: (sid, listener) => this.subscribeSession(sid, listener),
+      rememberModels: (sid, r) => this.rememberModels(sid, r),
+      clearTombstone: (sid) => this.closing.clearTombstone(sid),
+      openSessions: this.openSessions,
+      rebuiltSessions: this.rebuiltSessions,
+      sessionConfigs: this.sessionConfigs,
+      sessionModels: this.sessionModels,
+      sessionCurrentModels: this.sessionCurrentModels,
+      defaultPermissionMode: this.opts.permissionMode,
+      assertIdentity: () => this.assertIdentity(),
     }
   }
 
-  async openSession(opts: {
-    cwd: string
-    resumeId?: string
-    addDirs?: readonly string[]
-    model?: string
-    effort?: string
-    mode?: PermissionMode
-  }): Promise<AcpOpenSessionResult> {
-    await this.ensureInitialized()
-    let sid = ''
-    let status: AcpSessionOpenStatus = 'created'
-    let resumeFailed = false
-    if (opts.resumeId) {
-      if (this.openSessions.has(opts.resumeId)) {
-        sid = opts.resumeId
-        status = 'cached'
-      } else {
-        const restored = await this.restoreSession(opts.resumeId, opts.cwd)
-        if (restored !== null) {
-          sid = restored.sessionId
-          status = restored.status
-        } else {
-          // A silently empty session would look like a fresh conversation and
-          // lose all context without a word: report it so the caller rebuilds.
-          resumeFailed = true
-        }
-      }
-    }
-    if (sid === '') {
-      const params: Record<string, unknown> = { cwd: opts.cwd, mcpServers: [] }
-      if (opts.addDirs && opts.addDirs.length > 0) params.additionalDirectories = [...opts.addDirs]
-      const r = await this.request('session/new', params, 30_000)
-      sid = typeof r.sessionId === 'string' ? r.sessionId : ''
-      if (sid === '') throw new Error('ACP session/new returned empty sessionId')
-      this.rememberModels(sid, r)
-      if (opts.resumeId && sid !== opts.resumeId) {
-        this.rebuiltSessions.add(sid)
-      }
-    }
-    this.openSessions.add(sid)
-    await this.applySessionConfig(sid, opts)
-    return { sessionId: sid, status, resumeFailed }
+  openSession(opts: AcpOpenSessionOptions): Promise<AcpOpenSessionResult> {
+    if (opts.signal?.aborted) return Promise.reject(new Error('ACP openSession aborted'))
+    const run = () => openAcpSession(this.sessionOpsHost(), opts)
+    return opts.resumeId ? this.openClaim.run(opts.resumeId, opts.signal, run) : run()
   }
 
-  /** Record the model ids a session advertises for the atomic switch path. */
+  /** Record the model ids and currentModelId a session advertises. */
   private rememberModels(sid: string, r: Record<string, unknown>): void {
-    const ids = collectAdvertisedModelIds(r)
-    if (ids.size > 0) this.sessionModels.set(sid, ids)
-  }
-
-  /**
-   * Apply mode/model/effort to a session, skipping whatever is already in
-   * effect. A resumed session starts with an empty cache, so its settings are
-   * sent once — we cannot know what the server restored.
-   *
-   * A model change also resets the effort to that model's default (agy logs
-   * `Switching model in session <sid> to: X (High)` and then `… (Low)` for the
-   * follow-up thought_level call), so the effort has to be re-sent whenever the
-   * model changed, and the cached effort is dropped when no new one is given.
-   */
-  private async applySessionConfig(sid: string, opts: { model?: string; effort?: string; mode?: PermissionMode }): Promise<void> {
-    const mode = opts.mode ?? this.opts.permissionMode
-    const model = opts.model?.trim() ?? ''
-    const effort = opts.effort?.trim() ?? ''
-    const prev = this.sessionConfigs.get(sid)
-    if (prev?.mode !== mode && mode !== 'skip') {
-      await this.request('session/set_mode', { sessionId: sid, modeId: mode }, 15_000).catch(() => undefined)
-    }
-    const modelChanged = model !== '' && prev?.model !== model
-    // Prefer ONE atomic switch when the server advertises an id that already
-    // carries the effort (`gemini-4-hydrogen-xhigh`). agy's model switch resets
-    // thought_level to the new model's default, so the two-step path needs a
-    // follow-up call; the atomic one does not (issue #167 suggestion).
-    let appliedAtomically = false
-    if (modelChanged) {
-      const atomicId = effort !== '' && !model.endsWith('-' + effort) ? `${model}-${effort}` : model
-      if (this.sessionModels.get(sid)?.has(atomicId)) {
-        appliedAtomically = await this.request('session/set_model', { sessionId: sid, modelId: atomicId }, 15_000)
-          .then(() => true)
-          .catch(() => false)
-      }
-      if (!appliedAtomically) {
-        await this.request('session/set_config_option', { sessionId: sid, configId: 'model', value: model }, 15_000)
-          .catch(() => undefined)
-      }
-    }
-    const effortToSend = effort !== '' ? effort : modelChanged ? '' : (prev?.effort ?? '')
-    if (!appliedAtomically && effortToSend !== '' && (modelChanged || prev?.effort !== effortToSend)) {
-      await this.request('session/set_config_option', { sessionId: sid, configId: 'thought_level', value: effortToSend }, 15_000)
-        .catch(() => undefined)
-    }
-    // Remember what we just applied so the next turn can skip an unchanged
-    // openSession config (issue #167), then prove the process is the account we
-    // dispatched (Gate 2) before returning.
-    this.sessionConfigs.set(sid, {
-      mode,
-      model: model === '' ? (prev?.model ?? '') : model,
-      effort: effortToSend === '' ? '' : effortToSend,
-    })
-    // Prove the process is the account we dispatched (Gate 2) before the caller
-    // starts a turn on it.
-    await this.assertIdentity()
+    const advertised = collectAdvertisedModels(r)
+    if (advertised.length > 0) this.sessionModels.set(sid, new Set(advertised.map((m) => m.slug)))
+    const currentModelId = extractCurrentModelId(r)
+    if (currentModelId !== undefined) this.sessionCurrentModels.set(sid, currentModelId)
   }
 
   /**
@@ -540,14 +475,51 @@ export class AcpProcess extends EventEmitter {
     }
   }
 
-  async closeSession(sessionId: string): Promise<void> {
+  private hasPendingPromptFor(sessionId: string): boolean {
+    for (const p of this.pending.values()) {
+      if (p.method === 'session/prompt' && p.sessionId === sessionId) return true
+    }
+    return false
+  }
+
+  private clearSessionState(sessionId: string): void {
     this.openSessions.delete(sessionId)
     this.sessionConfigs.delete(sessionId)
     this.sessionModels.delete(sessionId)
+    this.sessionCurrentModels.delete(sessionId)
     this.rebuiltSessions.delete(sessionId)
     this.sessionListeners.delete(sessionId)
-    if (!this.isAlive()) return
-    await this.request('session/close', { sessionId }, 10_000).catch(() => undefined)
+  }
+
+  closeSessionConfirmed(
+    sessionId: string,
+    timeoutMs = DEFAULT_HANDOFF_CLOSE_MS,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    this.closing.markClosing(sessionId, (s) => this.openSessions.has(s))
+    return confirmSessionClose(
+      {
+        isAlive: () => this.isAlive(),
+        hasExited: () => this.exited,
+        waitForExit: (ms, sig) => this.waitForExit(ms, sig),
+        hasPendingPromptFor: (sid) => this.hasPendingPromptFor(sid),
+        cancelSession: (sid) => this.cancelSession(sid),
+        waitPromptSettled: (sid, ms, sig) => waitPromptSettledOnEmitter(this, sid, ms, sig),
+        requestClose: async (sid, ms, sig) => {
+          await this.request('session/close', { sessionId: sid }, ms, sig)
+        },
+        clearSessionState: (sid) => this.clearSessionState(sid),
+      },
+      sessionId,
+      timeoutMs,
+      signal,
+    )
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    this.closing.markClosing(sessionId, (s) => this.openSessions.has(s))
+    await this.closeSessionConfirmed(sessionId, 10_000).catch(() => undefined)
+    this.clearSessionState(sessionId)
   }
 
   /** Graceful close: end stdin and let agy flush SQLite, then kill remainder. */
@@ -575,7 +547,10 @@ export class AcpProcess extends EventEmitter {
     const c = this.child
     this.child = null
     this.initPromise = null
-    if (!c) return
+    if (!c) {
+      this.exited = true
+      return
+    }
     try { c.stdin?.end() } catch { /* ignore */ }
     // agy spawns helpers that ignore SIGTERM and orphan if only bare kill() runs.
     killTree(c)

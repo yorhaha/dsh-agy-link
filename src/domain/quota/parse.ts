@@ -8,7 +8,7 @@ import {
   type ModelFamily,
   type ModelQuotaInfo,
 } from '../../common/pool-types.ts'
-import { isStale5hBucket, looksLikeWeeklyWindow, pickFamilyQuota, sameQuotaWindow, undoWeeklyInFiveHourSlot } from './buckets.ts'
+import { isStale5hBucket, looksLikeWeeklyWindow, pickFamilyQuota, sameQuotaWindow, thirdPartyFamiliesForGroup, undoWeeklyInFiveHourSlot } from './buckets.ts'
 
 export interface DiscoveredModelEntry {
   quotaInfo?: {
@@ -163,15 +163,12 @@ function ingestSummaryGroups(
     const hasArgonBucket = Array.isArray(group.buckets) && group.buckets.some((b) => (b.bucketId || '').toLowerCase().includes('argon') || (b.displayName || '').toLowerCase().includes('argon'))
     const isArgon = dName.includes('argon') || hasArgonBucket
     const isGoogle = !isArgon && (dName.includes('gemini') || desc.includes('gemini'))
-    const is3P = dName.includes('claude') || dName.includes('gpt') || desc.includes('claude') || desc.includes('gpt')
 
     const targetFamilies: ModelFamily[] = isArgon
       ? ['argon']
       : isGoogle
       ? ['google']
-      : is3P
-      ? ['anthropic', 'openai']
-      : []
+      : thirdPartyFamiliesForGroup(group.displayName, group.description)
 
     let fiveHourFrac: number | undefined
     let fiveHourReset: string | undefined
@@ -266,6 +263,46 @@ function fallbackFamilyRow(params: {
     { remainingFraction: remaining, resetTime, updatedAt: now },
     summaryAuthoritative,
   )
+}
+
+/**
+ * Keep a lower 5h/weekly fraction while the window boundary is unchanged (#328).
+ * A cached CLI `/usage` print re-stamps older values when its background refresh
+ * is cancelled at print-mode exit; a window can only drain until resetTime moves.
+ */
+export function keepDrainedWindows(
+  prev: Partial<Record<ModelFamily, FamilyQuotaInfo>> | undefined,
+  incoming: Partial<Record<ModelFamily, FamilyQuotaInfo>>,
+): Partial<Record<ModelFamily, FamilyQuotaInfo>> {
+  const out: Partial<Record<ModelFamily, FamilyQuotaInfo>> = {}
+  for (const [family, next] of Object.entries(incoming) as [ModelFamily, FamilyQuotaInfo | undefined][]) {
+    if (!next) {
+      out[family] = next
+      continue
+    }
+    const before = prev?.[family]
+    if (!before) {
+      out[family] = next
+      continue
+    }
+    const merged = { ...next }
+    if (
+      sameQuotaWindow(before.weeklyResetTime, merged.weeklyResetTime) &&
+      typeof before.weeklyFraction === 'number' &&
+      (merged.weeklyFraction ?? 1) > before.weeklyFraction
+    ) {
+      merged.weeklyFraction = before.weeklyFraction
+    }
+    if (
+      sameQuotaWindow(before.resetTime, merged.resetTime) &&
+      typeof before.remainingFraction === 'number' &&
+      (merged.remainingFraction ?? 1) > before.remainingFraction
+    ) {
+      merged.remainingFraction = before.remainingFraction
+    }
+    out[family] = merged
+  }
+  return out
 }
 
 function ingestModelCatalog(params: {

@@ -237,7 +237,7 @@ export class BackgroundWakeWatcher implements BackgroundTurnObserver, AcpWatchHo
     }
     if (info.superseded || info.failure !== null) return
 
-    const signals = extractAttemptBackgroundSignals(info.recording)
+    const signals = extractAttemptBackgroundSignals(info.recording, Date.now(), info.conversationId)
     if (signals.ignoredRecurringCron && info.transport === 'cli') {
       this.opts.log?.(`[background-wakeup] session=${info.sessionKey}: recurring cron schedule does not persist across CLI -p exit; use one-shot DurationSeconds or ACP transport`)
     }

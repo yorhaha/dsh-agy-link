@@ -4,7 +4,17 @@
 // Split out of ./run-attempt.ts to keep that file inside the size budget; the
 // semantics are unchanged.
 import type { ManagedAccount, ModelFamily } from '../../common/pool-types.ts'
-import { Err } from '../../common/types.ts'
+import { sleepWithAbort } from '../../common/async.ts'
+import {
+  Err,
+  extractAgyFailureBanner,
+  failureBannerAfter,
+  isAgyFailureBanner,
+  isTransientUpstreamBanner,
+  TrailingBannerTracker,
+  transientRetryDelayMs,
+  type AgyEvent,
+} from '../../common/types.ts'
 import type { RunRecording } from '../../host/recording.ts'
 import type { RunOutcome } from '../../host/runner.ts'
 import { createAttemptRecorder, type AttemptDeps, type AttemptInput, type AttemptSlot } from '../../provider/attempt.ts'
@@ -13,32 +23,168 @@ import { finalizeAttempt } from '../../provider/finalize.ts'
 import type { LiveQuotaFailoverState } from '../../provider/quota-failover.ts'
 import type { AcpProcess } from './client.ts'
 import type { acpPromptResultToAgyEvent } from './protocol.ts'
+import { firstLine } from './turn-format.ts'
+
+export {
+  extractAgyFailureBanner,
+  failureBannerAfter,
+  isAgyFailureBanner,
+  isTransientUpstreamBanner,
+  TrailingBannerTracker,
+}
 
 const INVALID_OUTPUT_RE = /model produced invalid output/i
-const AGY_INFRA_BANNER =
-  /(failed to construct executor|plan model not specified|failed to fetch user info|proxyconnect|failed to construct (?:the )?executor)/i
+
+export interface AcpPromptFlags {
+  sawText: boolean
+  sawThinking: boolean
+  sawTools: boolean
+  sawRealOutput: boolean
+  trailingSawText?: boolean
+  trailingSawThinking?: boolean
+}
+
+export const THINKING_ONLY_NO_REPLY_NOTICE =
+  '⚠️ 模型本轮仅输出了思考过程，未返回正文答复或下一步工具调用（已自动尝试续写一次仍无正文）；请发送「继续」让其接着输出。\n' +
+  '⚠️ The model ended after thinking without a visible reply or tool call (even after an automatic continue nudge) — send "Continue" to resume.\n'
 
 /**
  * True when an ACP prompt ended with either an empty thinking-only turn (no
- * visible text and no tool calls) or agy's transient `⚠ Model produced invalid
- * output.` error, making a single same-session warm nudge worthwhile.
+ * visible text and no tool calls), a post-tool trailing span that only thought
+ * without emitting visible text/tools, or agy's transient `⚠ Model produced
+ * invalid output.` error, making a single same-session warm nudge worthwhile.
  */
 export function shouldSelfHealAcpResult(
   resEv: ReturnType<typeof acpPromptResultToAgyEvent>,
-  flags: { sawText: boolean; sawThinking: boolean; sawTools: boolean },
+  flags: {
+    sawText: boolean
+    sawThinking: boolean
+    sawTools: boolean
+    trailingSawText?: boolean
+    trailingSawThinking?: boolean
+  },
 ): boolean {
   if (resEv.kind !== 'result') return false
-  if (flags.sawTools) return false
+  if (flags.sawTools) {
+    return resEv.ok && flags.trailingSawThinking === true && flags.trailingSawText === false
+  }
   if (INVALID_OUTPUT_RE.test(resEv.error ?? '') || INVALID_OUTPUT_RE.test(resEv.response)) return true
   return resEv.ok && !flags.sawText && flags.sawThinking && resEv.response.trim() === ''
 }
 
-/** Recognise agy's own 1-2 line infrastructure banners sent as end_turn text. */
-export function isAgyFailureBanner(text: string): boolean {
-  const body = text.trim()
-  if (body === '') return false
-  const lines = body.split('\n').filter((l) => l.trim() !== '')
-  return lines.length <= 2 && AGY_INFRA_BANNER.test(body)
+/**
+ * If a non-aux turn still ends cleanly (`ok: true`) after thinking with no
+ * visible text in its trailing span, emit a visible notice so the user never
+ * sees a silent `completed` turn.
+ */
+export function applyThinkingOnlyNoReplyFallback(
+  rec: RunRecording,
+  resEv: AgyEvent,
+  opts: {
+    sid: string
+    isAux?: boolean
+    cancelled?: boolean
+    quotaCancelled?: boolean
+    scheduleReleased?: boolean
+    flags: AcpPromptFlags
+    onEvent?: (ev: AgyEvent) => void
+  },
+): AgyEvent {
+  if (opts.isAux || opts.cancelled || opts.quotaCancelled || opts.scheduleReleased) return resEv
+  if (resEv.kind !== 'result' || !resEv.ok) return resEv
+  if (opts.flags.trailingSawThinking !== true || opts.flags.trailingSawText !== false) return resEv
+  const stepEv: AgyEvent = {
+    kind: 'step',
+    stepKey: 'acp-thinking-only-notice',
+    stepKind: 'text',
+    text: THINKING_ONLY_NO_REPLY_NOTICE,
+    state: 'DONE',
+    conversationId: opts.sid,
+    raw: {},
+  }
+  rec.append(stepEv)
+  opts.onEvent?.(stepEv)
+  return resEv.response.trim() === '' ? { ...resEv, response: THINKING_ONLY_NO_REPLY_NOTICE } : resEv
+}
+
+export const MAX_ACP_MID_TURN_TRANSIENT_RETRIES = 2
+
+/** Delay (ms) before retrying a mid-turn transient upstream banner on the same ACP session. */
+export const transientAcpRetryDelayMs = transientRetryDelayMs
+
+/** Inspect both streamed trailing banner and result envelope for a failure banner. */
+export function extractTrailingAcpBanner(
+  streamBanner: string | null,
+  resEv: ReturnType<typeof acpPromptResultToAgyEvent>,
+): string | null {
+  if (streamBanner !== null) return streamBanner
+  if (resEv.kind !== 'result') return null
+  const fromResp = extractAgyFailureBanner(resEv.response)
+  if (fromResp !== undefined) return fromResp
+  if (resEv.error && isAgyFailureBanner(resEv.error)) return resEv.error
+  return null
+}
+
+/**
+ * Bounded same-session recovery for empty thinking-only turns, invalid output,
+ * and mid-turn transient upstream banners after real progress has already run.
+ */
+export async function recoverAcpPromptResult(opts: {
+  deps: AttemptDeps
+  input: AttemptInput
+  sid: string
+  initialResEv: ReturnType<typeof acpPromptResultToAgyEvent>
+  banners: TrailingBannerTracker
+  flags: AcpPromptFlags | (() => AcpPromptFlags)
+  canRetryTurn: () => boolean
+  nudgeAndRefresh: () => Promise<ReturnType<typeof acpPromptResultToAgyEvent>>
+}): Promise<{ resEv: ReturnType<typeof acpPromptResultToAgyEvent>; selfHealed: boolean; danglingBanner: string | null }> {
+  const readFlags = () => (typeof opts.flags === 'function' ? opts.flags() : opts.flags)
+  let resEv = opts.initialResEv
+  let selfHealed = false
+  if (opts.canRetryTurn() && shouldSelfHealAcpResult(resEv, readFlags())) {
+    selfHealed = true
+    opts.deps.log?.(`acp self-heal: retrying empty/invalid model output on same session ${opts.sid}`)
+    resEv = await opts.nudgeAndRefresh()
+  }
+  let transientRetries = 0
+  let danglingBanner = extractTrailingAcpBanner(opts.banners.current, resEv)
+  while (
+    transientRetries < MAX_ACP_MID_TURN_TRANSIENT_RETRIES &&
+    readFlags().sawRealOutput &&
+    danglingBanner !== null &&
+    isTransientUpstreamBanner(danglingBanner) &&
+    opts.canRetryTurn()
+  ) {
+    transientRetries += 1
+    opts.deps.log?.(
+      `acp mid-turn transient retry (${transientRetries}/${MAX_ACP_MID_TURN_TRANSIENT_RETRIES}): ${firstLine(danglingBanner)}`,
+    )
+    await sleepWithAbort(transientAcpRetryDelayMs(transientRetries), opts.input.signal)
+    if (!opts.canRetryTurn()) break
+    resEv = await opts.nudgeAndRefresh()
+    danglingBanner = extractTrailingAcpBanner(opts.banners.current, resEv)
+  }
+  return { resEv, selfHealed, danglingBanner }
+}
+
+/**
+ * True when an ACP prompt failed before producing any model output and is safe
+ * to retire and re-run over the CLI `-p` transport on the same account.
+ */
+export function shouldRetryAcpOnCli(result: AcpPromptOutcome, signalAborted: boolean | undefined): boolean {
+  const failure = result.failure
+  return (
+    failure !== null &&
+    result.empty &&
+    failure.kind !== 'aborted' &&
+    failure.code !== Err.TIMEOUT &&
+    failure.code !== Err.AUTH &&
+    failure.code !== Err.RATE_LIMIT &&
+    failure.code !== Err.ELIGIBILITY &&
+    result.keyringJitter !== true &&
+    !signalAborted
+  )
 }
 
 export interface AcpPromptOutcome {

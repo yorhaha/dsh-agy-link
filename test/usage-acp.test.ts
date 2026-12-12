@@ -61,38 +61,60 @@ describe('issue #158: usage_update is context occupancy, not a usage sample', ()
     assert.equal(st.lastUsage.input_tokens, undefined, 'used never becomes input_tokens')
   })
 
-  test('a whole ACP turn reports the PromptResponse usage, not used with 0 output', () => {
-    // The exact end-to-end shape the maintainer asked to pin: stream a turn,
-    // then check the final usage DSH receives.
+  test('a whole ACP turn suppresses cumulative PromptResponse without per-call step sample, and reports per-call sample verbatim', () => {
+    // PR #320: PromptResponse.usage is cumulative across sessions, so without a per-call
+    // step breakdown it must not emit a bogus context-occupancy usage chunk.
     const st = createAcpStreamState()
-    const rec = new RunRecording('run-158')
-    const feed = (update: Record<string, unknown>): void => {
-      for (const ev of acpUpdateToAgyEvents('sid', update, st)) rec.append(ev)
+    const recNoStep = new RunRecording('run-158-no-step')
+    const feed = (target: RunRecording, update: Record<string, unknown>): void => {
+      for (const ev of acpUpdateToAgyEvents('sid', update, st)) target.append(ev)
     }
-    feed({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } })
-    feed({ sessionUpdate: 'usage_update', used: 240_000, size: 1_000_000 })
-    feed({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'run_command', status: 'in_progress', rawInput: { CommandLine: 'ls' } })
-    feed({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', rawOutput: { output: 'a' } })
-    feed({ sessionUpdate: 'usage_update', used: 300_000, size: 1_000_000 })
-    feed({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } })
+    feed(recNoStep, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } })
+    feed(recNoStep, { sessionUpdate: 'usage_update', used: 240_000, size: 1_000_000 })
+    feed(recNoStep, { sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'run_command', status: 'in_progress', rawInput: { CommandLine: 'ls' } })
+    feed(recNoStep, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', rawOutput: { output: 'a' } })
+    feed(recNoStep, { sessionUpdate: 'usage_update', used: 300_000, size: 1_000_000 })
+    feed(recNoStep, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } })
 
     const promptResponseUsage = {
       inputTokens: 41_000,
       outputTokens: 820,
       cachedReadTokens: 38_000,
       thoughtTokens: 90,
-      // agy reports total = input + cacheRead + cacheWrite + output (issue #167).
       totalTokens: 41_000 + 38_000 + 820,
     }
-    rec.append(acpPromptResultToAgyEvent('sid', { stopReason: 'end_turn', usage: promptResponseUsage }, st.accumulatedText))
+    const resEv = acpPromptResultToAgyEvent('sid', { stopReason: 'end_turn', usage: promptResponseUsage }, st.accumulatedText)
+    recNoStep.append(resEv)
 
-    const events: AgyEvent[] = []
-    for (let i = 0; i < rec.length; i++) {
-      const ev = rec.eventAt(i)
-      if (ev !== undefined) events.push(ev)
+    const eventsNoStep: AgyEvent[] = []
+    for (let i = 0; i < recNoStep.length; i++) {
+      const ev = recNoStep.eventAt(i)
+      if (ev !== undefined) eventsNoStep.push(ev)
     }
-    const usage = finalUsageChunk(rec, events)
-    assert.equal(usage.inputTokens, 41_000, 'input comes from PromptResponse, not from used')
+    const mapperNoStep = new EventMapper({ runId: 'r-no-step', cutOnTool: false, usage: recNoStep })
+    const noStepUsages = eventsNoStep.flatMap((ev, i) => [...mapperNoStep.map(ev, i)]).filter((c) => c.type === 'usage')
+    assert.equal(noStepUsages.length, 0, 'cumulative result envelope alone emits no usage chunk')
+
+    // When per-call breakdown IS present (e.g. transcript PLANNER_RESPONSE), it is emitted without used/0-output contamination
+    const recWithStep = new RunRecording('run-158-with-step')
+    for (const ev of eventsNoStep.slice(0, -1)) recWithStep.append(ev)
+    recWithStep.append({
+      kind: 'step',
+      stepKey: 'transcript-1',
+      stepKind: 'text',
+      text: '',
+      state: 'DONE',
+      usage: { input_tokens: 41_000, output_tokens: 820, cache_read_tokens: 38_000, thinking_tokens: 90, total_tokens: 79_820 },
+      raw: { source: 'acp-transcript' },
+    })
+    recWithStep.append(resEv)
+    const eventsWithStep: AgyEvent[] = []
+    for (let i = 0; i < recWithStep.length; i++) {
+      const ev = recWithStep.eventAt(i)
+      if (ev !== undefined) eventsWithStep.push(ev)
+    }
+    const usage = finalUsageChunk(recWithStep, eventsWithStep)
+    assert.equal(usage.inputTokens, 41_000, 'input comes from per-call sample, not from used')
     assert.equal(usage.outputTokens, 820, 'output is no longer forced to 0')
     assert.equal(usage.cacheReadTokens, 38_000, 'the cache-read counter survives')
     assert.equal(usage.reasoningTokens, 90)
@@ -108,12 +130,11 @@ describe('issue #158: usage_update is context occupancy, not a usage sample', ()
     assert.equal(chosen.output_tokens, 160)
   })
 
-  test('an input-only sample yields to the envelope', () => {
+  test('an input-only sample and cumulative envelope both yield empty usage (#320)', () => {
     const rec = new RunRecording('run-bare')
     rec.noteStepUsage({ input_tokens: 300_000 })
     const chosen = rec.finalUsage({ input_tokens: 41_000, output_tokens: 820 })
-    assert.equal(chosen.output_tokens, 820, 'the envelope keeps the real counts')
-    assert.equal(chosen.input_tokens, 41_000)
+    assert.deepEqual(chosen, {}, 'cumulative envelope is refused when no step carries a real breakdown')
   })
 
   test('hasUsageBreakdown only accepts real token counts', () => {

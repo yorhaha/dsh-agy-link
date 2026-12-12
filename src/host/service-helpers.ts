@@ -2,6 +2,7 @@
 // cross-session Semaphore, DSH session/goal/model-selection bridges, attachment
 // fallback reader.
 import type { Context } from '@deepseek-ai/cordis'
+import { optionalService } from './optional-service.ts'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { PROVIDER_ID } from '../common/types.ts'
@@ -64,10 +65,8 @@ export function resolveSessionGoal(
   sessionId: string,
 ): { goalId: string; revision: number } | null | undefined {
   try {
-    const agents = (ctx.get('agents') as { get(id: unknown): unknown } | undefined)
-      ?? (ctx as unknown as { agents?: { get(id: unknown): unknown } }).agents
-    const goals = (ctx.get('goals') as { get(agent: unknown): { id?: string; revision?: number; phase?: string; activation?: string } | undefined } | undefined)
-      ?? (ctx as unknown as { goals?: { get(agent: unknown): { id?: string; revision?: number; phase?: string; activation?: string } | undefined } }).goals
+    const agents = optionalService<{ get(id: unknown): unknown }>(ctx, 'agents')
+    const goals = optionalService<{ get(agent: unknown): { id?: string; revision?: number; phase?: string; activation?: string } | undefined }>(ctx, 'goals')
     const agent = agents?.get(sessionId)
     if (agent && goals) {
       const g = goals.get(agent)
@@ -86,8 +85,7 @@ export function resolveSessionGoal(
     ownEvents?(): readonly { type: string; data?: unknown }[]
     events?: readonly { type: string; data?: unknown }[]
   }
-  const sessions = (ctx.get('sessions') as { get(id: unknown): SessionWithEvents | undefined } | undefined)
-    ?? (ctx as unknown as { sessions?: { get(id: unknown): SessionWithEvents | undefined } }).sessions
+  const sessions = optionalService<{ get(id: unknown): SessionWithEvents | undefined }>(ctx, 'sessions')
   const session = sessions?.get(sessionId)
   if (!session) return undefined
   const evs = session.snapshotEvents?.() ?? session.ownEvents?.() ?? session.log ?? session.events
@@ -106,23 +104,25 @@ export function resolveSessionGoal(
 }
 
 /**
- * Resolve the authoritative live DSH plan-mode flag (`pending ?? active`) for a session.
+ * Resolve the authoritative live DSH plan-mode flag (`pending || active`) for a session.
  * Returns `undefined` when `ctx.planMode` or the live agent is unavailable so callers
  * can fall back to `options.system` and current-turn message signals.
  */
 export function resolveSessionPlanMode(ctx: Context, sessionId: string): boolean | undefined {
   if (sessionId === '') return undefined
   try {
-    const agents = (ctx.get('agents') as { get(id: unknown): unknown } | undefined)
-      ?? (ctx as unknown as { agents?: { get(id: unknown): unknown } }).agents
-    const planMode = (ctx.get('planMode') as { get(agent: unknown): { active?: boolean; pending?: boolean } | undefined } | undefined)
-      ?? (ctx as unknown as { planMode?: { get(agent: unknown): { active?: boolean; pending?: boolean } | undefined } }).planMode
+    const agents = optionalService<{ get(id: unknown): unknown }>(ctx, 'agents')
+    const planMode = optionalService<{ get(agent: unknown): { active?: boolean; pending?: boolean } | undefined }>(ctx, 'planMode')
     const agent = agents?.get(sessionId)
     if (!agent || !planMode || typeof planMode.get !== 'function') return undefined
     const state = planMode.get(agent)
     if (!state || typeof state !== 'object') return undefined
-    if (typeof state.pending === 'boolean') return state.pending
-    return typeof state.active === 'boolean' ? state.active : undefined
+    // `pending:false` only means no transition is waiting; it does NOT mean
+    // plan mode is inactive. Stable plan mode is `{ active:true, pending:false }`
+    // and must remain read-only (issue #319).
+    if (state.pending === true || state.active === true) return true
+    if (typeof state.pending === 'boolean' || typeof state.active === 'boolean') return false
+    return undefined
   } catch {
     return undefined
   }
@@ -171,8 +171,7 @@ export function resolveSessionPendingModel(ctx: Context, sessionId: string): str
       ownEvents?(): readonly { type: string; data?: unknown }[]
       events?: readonly { type: string; data?: unknown }[]
     }
-    const sessions = (ctx.get('sessions') as { get(id: unknown): SessionWithEvents | undefined } | undefined)
-      ?? (ctx as unknown as { sessions?: { get(id: unknown): SessionWithEvents | undefined } }).sessions
+    const sessions = optionalService<{ get(id: unknown): SessionWithEvents | undefined }>(ctx, 'sessions')
     return latestAgyModelOf(sessions?.get(sessionId))
   } catch {
     return undefined
@@ -192,8 +191,7 @@ export function syncSessionModelSelection(
     ...(effort ? { reasoningEffort: effort } : {}),
   }
   try {
-    const sessions = (ctx.get('sessions') as { get(id: unknown): { append?: (type: string, data: unknown) => unknown } } | undefined)
-      ?? (ctx as unknown as { sessions?: { get(id: unknown): { append?: (type: string, data: unknown) => unknown } } }).sessions
+    const sessions = optionalService<{ get(id: unknown): { append?: (type: string, data: unknown) => unknown } }>(ctx, 'sessions')
     const session = sessions?.get(sessionId)
     if (session && typeof session.append === 'function') {
       session.append('model/selection', selection)
@@ -209,8 +207,7 @@ export function syncSessionModelSelection(
       resolve?: (id: unknown) => Promise<AgentHandle | undefined> | AgentHandle | undefined
       selectForNextRequest?: (a: unknown, s: unknown) => void
     }
-    const agents = (ctx.get('agents') as AgentsSvc | undefined)
-      ?? (ctx as unknown as { agents?: AgentsSvc }).agents
+    const agents = optionalService<AgentsSvc>(ctx, 'agents')
     if (!agents) return
     const applyAgentSelection = (agent: AgentHandle | undefined): void => {
       if (!agent) return
@@ -238,8 +235,7 @@ export async function readSessionImage(ctx: Context, dshHomeDir: string, ref: Me
     readAttachment?: (r: MediaRefLike) => Promise<{ data?: Uint8Array } | Uint8Array | null>
     read?: (idOrRef: unknown) => Promise<{ data?: Uint8Array } | Uint8Array | null>
   }
-  const svc = (ctx.get('attachments') as AttachmentsSvc | undefined)
-    ?? (ctx as unknown as { attachments?: AttachmentsSvc }).attachments
+  const svc = optionalService<AttachmentsSvc>(ctx, 'attachments')
   if (svc) {
     for (const fn of [svc.readImage, svc.readAttachment, svc.read]) {
       if (typeof fn !== 'function') continue

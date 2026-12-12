@@ -7,6 +7,7 @@
 // Layout is one left-aligned block per account, not a card in a card: identity
 // on top, one row per quota family, and a quiet disclosure for model detail.
 
+import { resolveAccountVerificationUrl } from '../../common/action-url.ts';
 import { accountHasFamilyAccess, buildAccountModelRows, type AccountModelDisplayItem } from '../../common/account-models.ts';
 import { accountHasArgon, argonSharesGoogleGroup, type AccountPlanTier, type AccountPoolData, type ManagedAccount } from '../../common/pool-types.ts';
 import { resolveFamilyActiveIds } from './active-account-ids.ts';
@@ -119,10 +120,7 @@ function renderAuthNote(t: Translator, acc: ManagedAccount, authState: AccountAu
 	// The raw upstream error is machine noise on the visible line; it stays in the
 	// tooltip so a support conversation can still quote it.
 	const hint = authState === 'review' ? t('status.authReviewHint') : '';
-	const actionUrl = extractActionUrl(acc.authError)
-		?? (typeof acc.quotaUnavailable?.actionUrl === 'string' && acc.quotaUnavailable.actionUrl.startsWith('https://')
-			? acc.quotaUnavailable.actionUrl
-			: undefined);
+	const actionUrl = resolveAccountVerificationUrl(acc);
 	return h('div', {
 		className: 'agy-note',
 		'data-tone': authState === 'review' ? 'warn' : 'danger',
@@ -134,12 +132,6 @@ function renderAuthNote(t: Translator, acc: ManagedAccount, authState: AccountAu
 			actionUrl ? h('a', { href: actionUrl, target: '_blank', rel: 'noopener noreferrer', style: { marginLeft: '6px' } }, t('quota.verifyNow')) : null,
 		),
 	);
-}
-
-function extractActionUrl(text?: string): string | undefined {
-	if (!text) return undefined;
-	const m = text.match(/https:\/\/[^\s)\]>.,;"']+/);
-	return m ? m[0] : undefined;
 }
 
 function renderPlanTag(t: Translator, tier: AccountPlanTier | undefined): unknown {

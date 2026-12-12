@@ -11,7 +11,21 @@ import { Err, type PermissionMode, type PluginConfig } from '../common/types.ts'
 import { stateDir } from '../common/config.ts'
 import { agyBinDiagnostics } from '../runtime/agy/bin.ts'
 
-export type CallPurpose = 'chat' | 'compaction' | 'session-title' | 'image'
+/** Purposes this adapter gives dedicated behaviour to. */
+export type KnownCallPurpose = 'chat' | 'compaction' | 'session-title' | 'image'
+
+/**
+ * A declared call purpose. `dsh-llm` states that a forwarding adapter may
+ * accept any string, and producer packages declare their own purposes through
+ * module augmentation (e.g. dsh-timeline's `'timeline-report'`). The set is
+ * open by design: an undeclared purpose is a host-declared auxiliary call, not
+ * an error (issue #262).
+ */
+export type CallPurpose = KnownCallPurpose | (string & {})
+
+const KNOWN_CALL_PURPOSES: ReadonlySet<string> = new Set<KnownCallPurpose>([
+  'chat', 'compaction', 'session-title', 'image',
+])
 
 export interface CallContext {
   cfg: PluginConfig
@@ -21,6 +35,8 @@ export interface CallContext {
   isTitle: boolean
   isCompaction: boolean
   isImage: boolean
+  /** A purpose this adapter has no dedicated behaviour for (issue #262). */
+  isCustomAux: boolean
   isAux: boolean
   permissionMode: PermissionMode
   sessionKey: string
@@ -106,13 +122,18 @@ export function resolveCallContext(input: CallContextInput): CallContext {
   }
 
   const isReview = typeof options.system === 'string' && options.system.includes('REVIEW_POLICY')
-  const purpose: CallPurpose = options.purpose ?? 'chat'
+  const declared: string = (options.purpose as string | undefined) ?? 'chat'
+  // An empty string is a malformed classification, not a declared purpose.
+  const purpose: CallPurpose = declared === '' ? 'chat' : declared
   const isTitle = purpose === 'session-title'
   const isCompaction = purpose === 'compaction'
   const isImage = purpose === 'image'
+  // dsh-llm only stamps `purpose` on auxiliary calls, so anything this adapter
+  // does not recognise is still background work (issue #262).
+  const isCustomAux = !KNOWN_CALL_PURPOSES.has(purpose)
   // Title calls are aux, but must not be forced into plan mode (that drops the
   // length/format constraints).
-  const isAux = isCompaction || isTitle || isReview || isImage
+  const isAux = isCompaction || isTitle || isReview || isImage || isCustomAux
 
   // Image may override the configured mode for one call (headless `skip`).
   // Everything else keeps the historical rules: aux runs are read-only plan
@@ -156,7 +177,7 @@ export function resolveCallContext(input: CallContextInput): CallContext {
   // (~15-20k uncached tokens at 0% cache). A stable empty directory keeps the
   // prefix tiny and identical across calls, so Gemini's implicit cache can hit
   // after the first one. Titles/compaction never read files.
-  const neutralAuxWorkspace = cfg.auxNeutralWorkspace && cfg.workspaceRoot === '' && (isTitle || isCompaction)
+  const neutralAuxWorkspace = cfg.auxNeutralWorkspace && cfg.workspaceRoot === '' && (isTitle || isCompaction || isCustomAux)
   if (neutralAuxWorkspace) {
     workspaceRoot = auxWorkspaceDir()
   }
@@ -169,6 +190,7 @@ export function resolveCallContext(input: CallContextInput): CallContext {
     isTitle,
     isCompaction,
     isImage,
+    isCustomAux,
     isAux,
     permissionMode,
     sessionKey,

@@ -49,6 +49,7 @@ function callCtx(purpose: CallContext['purpose'], sessionKey: string, cfg: Plugi
     isTitle,
     isReview: false,
     isImage: false,
+    isCustomAux: false,
   }
 }
 

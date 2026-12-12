@@ -11,6 +11,7 @@ import {
   type ModelFamily,
 } from '../../common/pool-types.ts'
 import { normalizeModelFamily } from '../../common/quota-bench.ts'
+import { isThirdPartyQuotaError } from '../../common/types/diagnostics.ts'
 import { applyModelFailure, clearModelCooldown, cooldownUntilFor, dropLegacyModelScopedFamilyCooldowns } from './model-cooldown.ts'
 import { AccountAuthFlags } from './auth-state.ts'
 import type { AuthEvidence, AuthVerdict } from './evidence.ts'
@@ -192,11 +193,19 @@ export class PoolAdmin {
     const acc = this.account(id)
     if (!acc) return
     acc.cooldowns ??= {}
-    const prev = effectiveFamilyCooldown(acc, family)
+    const thirdPartyErr = isThirdPartyQuotaError(reason)
+    const thirdPartyRedirect = (family === 'google' || family === 'argon') && thirdPartyErr
+    const effectiveFamily: ModelFamily = thirdPartyRedirect ? 'anthropic' : family
+    const thirdPartyPeer: ModelFamily | undefined =
+      thirdPartyErr && (effectiveFamily === 'anthropic' || effectiveFamily === 'openai')
+        ? (effectiveFamily === 'anthropic' ? 'openai' : 'anthropic')
+        : undefined
+    const prev = effectiveFamilyCooldown(acc, effectiveFamily)
     const failures = (prev?.consecutiveFailures ?? 0) + 1
     const entry = { cooldownUntil: cooldownUntilFor(data, failures, reason, serverResetTime), reason, consecutiveFailures: failures }
-    acc.cooldowns[family] = entry
-    const peer = sharedArgonPeerFamily(acc, family)
+    acc.cooldowns[effectiveFamily] = entry
+    if (thirdPartyPeer) acc.cooldowns[thirdPartyPeer] = { ...entry }
+    const peer = thirdPartyRedirect ? undefined : sharedArgonPeerFamily(acc, effectiveFamily)
     if (peer) acc.cooldowns[peer] = { ...entry }
     this.deps.persist()
   }

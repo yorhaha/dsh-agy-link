@@ -37,7 +37,7 @@ import { detectSystemProxy } from '../host/wincred.ts'
 import { supportsSshIsolation } from '../runtime/agy/env.ts'
 import { classifyFailure, type AttemptFailure } from './failure.ts'
 import { finalizeAttempt } from './finalize.ts'
-import { STATUS_NOTICE_BLOCK_INDEX, awaitWithNotices } from './notices.ts'
+import { StatusNoticeBlock, awaitWithNotices } from './notices.ts'
 import {
   abortableDelay,
   brief,
@@ -163,8 +163,11 @@ function planDispatchFailure(
 export async function* dispatchCredentialSlot(
   deps: AttemptDeps,
   input: AttemptInput,
+  noticeBlock?: StatusNoticeBlock,
 ): AsyncGenerator<StreamChunk, AttemptSlot, void> {
   const { cfg, sessionKey, prompt } = input
+  const block = noticeBlock ?? new StatusNoticeBlock()
+  const ownBlock = noticeBlock === undefined
   const dispatchHardCapMs = cfg.dispatchTimeoutMinutes > 0 ? cfg.dispatchTimeoutMinutes * 60_000 : 0
   const heartbeat = createDispatchHeartbeat(deps, Date.now())
   let release: (() => void) | null = null
@@ -208,6 +211,7 @@ export async function* dispatchCredentialSlot(
             ' 分钟）。同一台机器同一时刻只能有一个 agy 身份占用系统凭据槽；稍候会自动开始，按 Stop 可取消。\n' +
             '[agy] waiting for the agy credential slot: another session is running (' +
             Math.max(1, Math.round(waitedMs / 60_000)) + 'm elapsed).',
+          noticeBlock: block,
         })
         heartbeat.start()
         slotLease = await acquireSlotLease(deps, { ...input, account: currentAccount }, dispatchHardCapMs)
@@ -228,11 +232,7 @@ export async function* dispatchCredentialSlot(
           // retry left is the SAME account while attempts remain.
           if (attempt < maxDispatchAttempts) {
             deps.log?.(`slot unavailable on ${currentAccount.id}: ${e.message} — retrying the same account`)
-            yield {
-              type: 'reasoning-delta',
-              index: STATUS_NOTICE_BLOCK_INDEX,
-              text: '[agy] 账号凭据不可用，正在重试同一账号...\n',
-            }
+            yield* block.emit('[agy] 账号凭据不可用，正在重试同一账号...\n')
             heartbeat.stop()
             await abortableDelay(dispatchBackoffMs, input.signal, 'request aborted during dispatch backoff')
             dispatchBackoffMs = Math.min(dispatchBackoffMs * 2, 15_000)
@@ -247,7 +247,7 @@ export async function* dispatchCredentialSlot(
           deps.log?.(plan.logMessage)
           // Console-only logs are invisible in the session; say it in the
           // transcript too, or the turn looks hung for another full cap.
-          yield { type: 'reasoning-delta', index: STATUS_NOTICE_BLOCK_INDEX, text: plan.notice }
+          yield* block.emit(plan.notice)
           heartbeat.stop()
           await abortableDelay(dispatchBackoffMs, input.signal, 'request aborted during dispatch backoff')
           dispatchBackoffMs = Math.min(dispatchBackoffMs * 2, 15_000)
@@ -276,6 +276,7 @@ export async function* dispatchCredentialSlot(
     if (!dispatchSettled) abandonedDuringDispatch = true
   }
   heartbeat.stop()
+  if (ownBlock) yield* block.close()
   return createAttemptSlot(release, slotLease, deps.log)
 }
 
@@ -493,6 +494,7 @@ export async function handleAttemptOutcome(
 export async function* runAgyAttempt(
   deps: AttemptDeps,
   input: AttemptInput,
+  noticeBlock?: StatusNoticeBlock,
 ): AsyncGenerator<StreamChunk, RunRecording, void> {
   // Same pre-flight for the CLI path: a stale isolated token makes agy load the
   // machine-wide keyring (wrong account) instead of this account's own token.
@@ -509,7 +511,7 @@ export async function* runAgyAttempt(
   const spawn = buildSpawnArgs(input, recorder.printTimeoutMinutes, deps.log)
   // Dispatch sees the NUL-sanitized prompt: its failure path clears the
   // in-flight marker with the same string the former inline block used.
-  const slot = yield* dispatchCredentialSlot(deps, { ...input, prompt: spawn.prompt })
+  const slot = yield* dispatchCredentialSlot(deps, { ...input, prompt: spawn.prompt }, noticeBlock)
   recorder.setTrackerSession?.(input.sessionKey)
   const effectiveAgySettings = resolveEffectiveAgySettings(input)
   // Orchestrator-only overrides are written to the account's settings.json by

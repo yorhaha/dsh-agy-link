@@ -20,7 +20,7 @@ import {
 } from '../common/pool-types.ts'
 import type { AccountPoolManager } from './pool.ts'
 import { readPrimaryCredential, parseCredentialDoc, credentialFingerprint, writePrimaryCredential, credentialSlotMutex } from './credential-slot.ts'
-import { readAgyUsage, usageGroupsToFamilies, type AgyUsageGroup } from './agy-usage.ts'
+import { readAgyUsageResult, usageGroupsToFamilies, type AgyUsageGroup } from './agy-usage.ts'
 import { supportsSshIsolation } from '../runtime/agy/env.ts'
 import { buildAgyEnvWithProxy, pickProxy } from '../runtime/net/account-env.ts'
 import { CLI_USAGE_TIMEOUT_RETRY_MS } from '../common/timeouts.ts'
@@ -129,6 +129,8 @@ export class QuotaService {
   private readonly refreshingIds = new Set<string>()
   /** Last raw CLI `/usage` groups per accountId (used for planTier inference). */
   private readonly lastCliUsageGroups = new Map<string, readonly AgyUsageGroup[]>()
+  /** Whether the last CLI `/usage` result per accountId was structured JSON (`command_result`). */
+  private readonly lastCliUsageAuthoritative = new Map<string, boolean>()
   /** accountId -> don't spawn `agy /usage` again before this time (it timed out). */
   private readonly cliUsageSkipUntil = new Map<string, number>()
 
@@ -244,19 +246,20 @@ export class QuotaService {
         account,
         proxy: pickProxy(account.proxyUrl, this.globalProxy()),
       })
-      const groups = await readAgyUsage({
+      const res = await readAgyUsageResult({
         bin,
         env,
         timeoutMs: 20_000,
         preemptAutoUpdate: this.cliDeps.preemptAutoUpdate?.(),
       })
-      if (groups === null) {
+      if (res === null) {
         this.cliUsageSkipUntil.set(account.id, Date.now() + CLI_USAGE_TIMEOUT_RETRY_MS)
         return null
       }
       this.cliUsageSkipUntil.delete(account.id)
-      this.lastCliUsageGroups.set(account.id, groups)
-      return usageGroupsToFamilies(groups)
+      this.lastCliUsageGroups.set(account.id, res.groups)
+      this.lastCliUsageAuthoritative.set(account.id, res.authoritative)
+      return usageGroupsToFamilies(res.groups)
     }
 
     let releaseMutex: (() => void) | null = null
@@ -283,19 +286,20 @@ export class QuotaService {
         account,
         proxy: pickProxy(account.proxyUrl, this.globalProxy()),
       })
-      const groups = await readAgyUsage({
+      const res = await readAgyUsageResult({
         bin,
         env,
         timeoutMs: 20_000,
         preemptAutoUpdate: this.cliDeps.preemptAutoUpdate?.(),
       })
-      if (groups === null) {
+      if (res === null) {
         this.cliUsageSkipUntil.set(account.id, Date.now() + CLI_USAGE_TIMEOUT_RETRY_MS)
         return null
       }
       this.cliUsageSkipUntil.delete(account.id)
-      this.lastCliUsageGroups.set(account.id, groups)
-      return usageGroupsToFamilies(groups)
+      this.lastCliUsageGroups.set(account.id, res.groups)
+      this.lastCliUsageAuthoritative.set(account.id, res.authoritative)
+      return usageGroupsToFamilies(res.groups)
     } finally {
       releaseMutex?.()
     }
@@ -515,6 +519,7 @@ export class QuotaService {
       credentialFingerprint: (raw) => credentialFingerprint(raw),
       summaryFailure: () => this.summaryFailures.get(account.id) ?? null,
       lastCliUsageGroups: () => this.lastCliUsageGroups.get(account.id),
+      lastCliUsageAuthoritative: () => this.lastCliUsageAuthoritative.get(account.id) ?? false,
     }
     return refreshAccountQuotaPipeline(deps, account, force)
   }

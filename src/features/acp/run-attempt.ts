@@ -10,22 +10,15 @@ import {
   Err,
   extractAgyQuotaBanner,
   isNonConsumableResultError,
-  isTransportFailure,
-  looksLikeAuthFailure,
-  looksLikeAuthVerificationJitter,
-  looksLikeRateLimit,
-  networkRetryDelayMs,
 } from '../../common/types.ts'
 import { logSize, readLogSlice } from '../../host/agy-log.ts'
-import { StreamJsonParser } from '../../host/parser.ts'
 import type { RunRecording } from '../../host/recording.ts'
 import { resolveModelSlug } from '../../host/models.ts'
-import { ensureIsolatedKeychain, type RunOutcome } from '../../host/runner.ts'
+import { ensureIsolatedKeychain } from '../../host/runner.ts'
 import { supportsSshIsolation } from '../../runtime/agy/env.ts'
 import { buildAgyEnv } from '../../runtime/net/account-env.ts'
 import { prepareOrchestratorSettingsForAcp } from './orchestrator-prep.ts'
 import { createAttemptRecorder, type AttemptDeps, type AttemptInput, type AttemptSlot } from '../../provider/attempt.ts'
-import { classifyFailure } from '../../provider/failure.ts'
 import {
   createLiveQuotaController,
   reportDirectToolQuota,
@@ -33,16 +26,23 @@ import {
 import { SubagentTracker } from '../subagent/tracker.ts'
 import type { AcpProcess } from './client.ts'
 import type { AcpSessionPool } from './pool.ts'
+import { buildEmptyAcpTurnMessage, buildPromptFailure } from './prompt-failure.ts'
 import { acpPromptResultToAgyEvent, acpUpdateToAgyEvents, createAcpStreamState } from './protocol.ts'
 import { rebuildAcpSession } from './rebuild.ts'
+import { AcpSessionHandoffError } from './session-handoff.ts'
 import {
+  applyThinkingOnlyNoReplyFallback,
+  buildAcpPromptOutcome,
   finishAcpAttempt,
   identityFailureKind,
   isAgyFailureBanner,
-  buildAcpPromptOutcome,
+  recoverAcpPromptResult,
   settleEarlyAbort,
+  settleEarlyFailure,
   settleIdentityFailure,
-  shouldSelfHealAcpResult,
+  shouldRetryAcpOnCli,
+  TrailingBannerTracker,
+  type AcpPromptFlags,
   type AcpPromptOutcome,
 } from './settle.ts'
 export { isAgyFailureBanner, shouldSelfHealAcpResult } from './settle.ts'
@@ -72,6 +72,10 @@ async function runAcpPrompt(opts: {
   let sawText = false
   let sawThinking = false
   let sawTools = false
+  let trailingSawText = false
+  let trailingSawThinking = false
+  const banners = new TrailingBannerTracker()
+  let failedBanner: string | undefined
   const stderrOffset = proc.stderrOffset()
   const logFile = proc.logFilePath
   const logOffset = logSize(logFile)
@@ -104,10 +108,13 @@ async function runAcpPrompt(opts: {
   const usageTailer = !input.isAux && sid !== ''
     ? new AcpTranscriptUsageTailer(sid, recorder.rec.accountHome)
     : null
+  let lastSampleModel: string | undefined
+  let flushedAfterContent = false
   const flushTranscriptUsage = (): number => {
     if (!usageTailer) return 0
     const samples = usageTailer.poll()
     for (const s of samples) {
+      if (s.model) lastSampleModel = s.model
       recorder.rec.append({
         kind: 'step',
         stepKey: s.stepKey,
@@ -118,6 +125,7 @@ async function runAcpPrompt(opts: {
         raw: { source: 'acp-transcript' },
       })
     }
+    if (samples.length > 0) flushedAfterContent = true
     return samples.length
   }
 
@@ -157,10 +165,20 @@ async function runAcpPrompt(opts: {
           if (updateKind === 'tool_call' || updateKind === 'tool_call_update' || updateKind === 'usage_update') {
             flushTranscriptUsage()
           }
+          if (
+            updateKind === 'agent_message_chunk' ||
+            updateKind === 'agent_thought_chunk' ||
+            updateKind === 'tool_call' ||
+            updateKind === 'tool_call_update'
+          ) {
+            flushedAfterContent = false
+          }
           for (const ev of acpUpdateToAgyEvents(sid, update, streamState)) {
+            const isWsOnlyText = ev.kind === 'step' && ev.stepKind === 'text' && streamState.accumulatedText.trim() === ''
             if (
               !sawRealOutput &&
               ev.kind !== 'init' &&
+              !isWsOnlyText &&
               !isAgyFailureBanner(streamState.accumulatedText) &&
               extractAgyQuotaBanner(streamState.accumulatedText) === undefined
             ) {
@@ -169,10 +187,19 @@ async function runAcpPrompt(opts: {
             }
             emittedAny = true
             if (ev.kind === 'step') {
-              if (ev.stepKind === 'text' && ev.text.trim() !== '') sawText = true
-              else if (ev.stepKind === 'thinking' && ev.text.trim() !== '') sawThinking = true
-              else if (ev.stepKind === 'tool') sawTools = true
+              if (ev.stepKind === 'text' && ev.text.trim() !== '') {
+                sawText = true
+                trailingSawText = true
+              } else if (ev.stepKind === 'thinking' && ev.text.trim() !== '') {
+                sawThinking = true
+                trailingSawThinking = true
+              } else if (ev.stepKind === 'tool') {
+                sawTools = true
+                trailingSawText = false
+                trailingSawThinking = false
+              }
             }
+            banners.noteEvent(ev)
             recorder.rec.append(ev)
             input.agyOnEvent?.(ev)
             reportDirectToolQuota(quotaCtrl, ev)
@@ -181,41 +208,45 @@ async function runAcpPrompt(opts: {
       })
     let result = await runOnePrompt(prompt, true)
     subTracker?.flush()
-    // agy flushes transcript.jsonl asynchronously: on a single-call turn the
-    // last PLANNER_RESPONSE line can land a few ms after the prompt resolves.
-    // Retry a bounded handful of times (only when nothing new arrived) so the
-    // per-call sample wins over the cumulative result envelope (context bug).
-    if (usageTailer) {
-      for (let attempt = 0; attempt < 4 && flushTranscriptUsage() === 0; attempt++) {
-        await delay(40)
+    const isCancelled = () => recorder.rec.isAbortRequested || result.stopReason === 'cancelled' || result.stopReason === 'canceled'
+    const drainTranscriptUsage = async () => {
+      if (!usageTailer || input.signal?.aborted || isCancelled()) return
+      flushTranscriptUsage()
+      for (let attempt = 0; !flushedAfterContent && attempt < (usageTailer.hasFile() ? 10 : 3); attempt++) {
+        await delay(50)
+        flushTranscriptUsage()
       }
     }
+    await drainTranscriptUsage()
     let liveQf = quotaCtrl.failoverState()
     if (liveQf !== null) {
       throw new Error(liveQf.rawErrorText)
     }
-    const isCancelled = () => recorder.rec.isAbortRequested || result.stopReason === 'cancelled' || result.stopReason === 'canceled'
-    let selfHealed = false
-    let resEv = acpPromptResultToAgyEvent(sid, result, streamState.accumulatedText, streamState.lastContextUsed)
-    if (
-      !input.isAux &&
-      !input.signal?.aborted &&
-      !quotaCancelled &&
-      !isCancelled() &&
-      shouldSelfHealAcpResult(resEv, { sawText, sawThinking, sawTools })
-    ) {
-      selfHealed = true
-      deps.log?.(`acp self-heal: retrying empty/invalid model output on same session ${sid}`)
-      streamState.accumulatedText = ''
-      result = await runOnePrompt('Continue and provide your response.', false)
-      subTracker?.flush()
-      flushTranscriptUsage()
-      liveQf = quotaCtrl.failoverState()
-      if (liveQf !== null) {
-        throw new Error(liveQf.rawErrorText)
-      }
-      resEv = acpPromptResultToAgyEvent(sid, result, streamState.accumulatedText, streamState.lastContextUsed)
-    }
+    const canRetryTurn = () => !input.isAux && !input.signal?.aborted && !quotaCancelled && !isCancelled()
+    const readFlags = (): AcpPromptFlags => ({ sawText, sawThinking, sawTools, sawRealOutput, trailingSawText, trailingSawThinking })
+    const { resEv, selfHealed, danglingBanner } = await recoverAcpPromptResult({
+      deps,
+      input,
+      sid,
+      initialResEv: acpPromptResultToAgyEvent(sid, result, streamState.accumulatedText, streamState.lastContextUsed),
+      banners,
+      flags: readFlags,
+      canRetryTurn,
+      nudgeAndRefresh: async () => {
+        streamState.accumulatedText = ''
+        trailingSawText = false
+        trailingSawThinking = false
+        banners.reset()
+        result = await runOnePrompt('Continue and provide your response.', false)
+        subTracker?.flush()
+        await drainTranscriptUsage()
+        liveQf = quotaCtrl.failoverState()
+        if (liveQf !== null) {
+          throw new Error(liveQf.rawErrorText)
+        }
+        return acpPromptResultToAgyEvent(sid, result, streamState.accumulatedText, streamState.lastContextUsed)
+      },
+    })
     if (!input.isAux) {
       reportAcpCacheTurn({
         deps,
@@ -224,6 +255,7 @@ async function runAcpPrompt(opts: {
         lastUsage: recorder.rec.lastUsage,
         envelopeUsage: resEv.kind === 'result' ? resEv.usage : undefined,
         selfHealed,
+        ...(lastSampleModel ? { observedModel: lastSampleModel } : {}),
       })
     }
     const quotaBanner = resEv.kind === 'result'
@@ -235,112 +267,46 @@ async function runAcpPrompt(opts: {
     if (!quotaCancelled && isCancelled()) {
       return buildAcpPromptOutcome({ kind: 'aborted', code: Err.AGY_ERROR, message: 'ACP prompt cancelled' }, startedAt, roundStderr(), quotaCtrl.cooledFamilies())
     }
+    if (danglingBanner !== null) {
+      failedBanner = danglingBanner
+      throw new Error(`ACP prompt ended with upstream error banner: ${firstLine(danglingBanner)}`)
+    }
     if (resEv.kind === 'result' && !resEv.ok && (resEv.response === '' || isNonConsumableResultError(resEv.ok, resEv.error, resEv.response))) {
       throw new Error(resEv.error ?? 'ACP prompt returned error without response')
     }
-    recorder.rec.append(resEv)
-    input.agyOnEvent?.(resEv)
-    // An "end_turn" with no event and no text is NOT a successful empty answer:
-    // a broken proxy produces exactly that, with the real cause only in the
-    // agy log. Look there before believing the stopReason.
-    //
-    // The same is true when the only "answer" is agy's own failure banner
-    // ("⚠ failed to construct executor: ..."): agy reports end_turn with that
-    // text when it cannot reach Google, so treating it as a model reply turned a
-    // dead proxy into a green turn. Such a turn carries no model output at all.
-    // A turn that only ran tools is a SUCCESS: the model answered by acting, and
-    // demanding prose from it turned every such turn into a failed attempt (the
-    // old condition used ||, so an empty text half alone was enough to fail).
+    const finalResEv = applyThinkingOnlyNoReplyFallback(recorder.rec, resEv, {
+      sid,
+      isAux: input.isAux,
+      cancelled: isCancelled(),
+      quotaCancelled,
+      flags: readFlags(),
+      ...(input.agyOnEvent ? { onEvent: input.agyOnEvent } : {}),
+    })
+    recorder.rec.append(finalResEv)
+    input.agyOnEvent?.(finalResEv)
     const textOnly = streamState.accumulatedText.trim()
     if (!sawRealOutput) {
-      const errText = roundStderr()
-      const logText = roundLog()
-      const combined = `${errText} ${logText}`
-      const transport = isTransportFailure({
-        rawErrText: errText,
-        authFailureText: '',
-        stderrTail: errText,
-        stdoutHead: '',
-        runLogText: logText,
-      })
-      if (transport) throw new Error(`ACP prompt returned an empty turn: ${firstLine(combined) || 'transport failure'}`)
-      if (looksLikeAuthFailure(combined)) {
-        throw new Error(`ACP prompt returned an empty turn (authentication): ${firstLine(combined)}`)
-      }
-      throw new Error(`ACP prompt returned an empty turn: ${firstLine(textOnly) || 'agy produced no output for this request'}`)
+      throw new Error(buildEmptyAcpTurnMessage(roundStderr(), roundLog(), textOnly))
     }
     return buildAcpPromptOutcome(null, startedAt, roundStderr(), quotaCtrl.cooledFamilies())
   } catch (err) {
     subTracker?.flush()
-    const liveQf = quotaCtrl.failoverState()
-    const msg = err instanceof Error ? err.message : String(err)
-    const errText = roundStderr()
-    const logText = roundLog()
-    const rawErrText = [msg, errText, liveQf?.rawErrorText].filter(Boolean).join(' ').trim()
-    // A quota-triggered kill is not a timeout and not the user aborting: its
-    // classification comes from the quota evidence, not from the error text.
-    const timedOut = liveQf === null && /timed out/i.test(msg)
-    const aborted = !quotaCancelled && liveQf === null && (Boolean(input.signal?.aborted) || recorder.rec.isAbortRequested || /aborted|cancelled|canceled/i.test(msg))
-    const outcome: RunOutcome = {
-      code: 1,
-      signal: null,
-      timedOut,
-      aborted,
-      capped: false,
-      stdout: '',
-      stderrTail: errText,
-      durationMs: Date.now() - startedAt,
-    }
-    const networkStreak = isTransportFailure({
-      rawErrText,
-      authFailureText: '',
-      stderrTail: errText,
-      stdoutHead: '',
-      runLogText: logText,
-    })
-      ? deps.noteNetworkFailure(input.sessionKey)
-      : 0
-    const failure =
-      classifyFailure({
-        cfg,
-        outcome,
-        parser: new StreamJsonParser(),
-        sawAuthFailure: looksLikeAuthFailure(rawErrText),
-        consumable: false,
-        transportFailure: isTransportFailure({
-          rawErrText,
-          authFailureText: '',
-          stderrTail: errText,
-          stdoutHead: '',
-          runLogText: logText,
-        }),
-        // keyringJitter used to be hard-coded false here, which silently turned
-        // every "the keyring helper timed out" blip into a real auth failure and
-        // rotated the account away.
-        keyringJitter: looksLikeAuthVerificationJitter(`${errText} ${logText}`),
-        rawErrText,
-        isRateLimit: looksLikeRateLimit(rawErrText),
-        silentTimeout: timedOut && !emittedAny,
-      }) ?? { kind: aborted ? 'aborted' : 'error', code: Err.AGY_ERROR, message: msg }
-    // A transport failure that reaches the caller without a backoff makes the
-    // CLI fallback retry instantly into the same dead egress; the CLI path
-    // already stamps this delay, so the ACP path must too.
-    if (networkStreak > 0 && failure.retryAfterMs === undefined) {
-      failure.retryAfterMs = networkRetryDelayMs(networkStreak)
-    }
-    return {
-      failure,
-      durationMs: outcome.durationMs,
-      stderr: errText,
-      rawErrText,
-      runLogText: logText,
-      silentTimeout: timedOut && !emittedAny,
-      outcomeOverride: outcome,
-      quotaFailover: liveQf,
+    return buildPromptFailure({
+      cfg,
+      deps,
+      input,
+      rec: recorder.rec,
+      err,
+      ...(failedBanner === undefined ? {} : { failureBanner: failedBanner }),
+      startedAt,
+      errText: roundStderr(),
+      logText: roundLog(),
+      quotaCancelled,
+      emittedAny,
+      sawRealOutput,
+      liveQf: quotaCtrl.failoverState(),
       cooledInLiveFamilies: quotaCtrl.cooledFamilies(),
-      empty: !sawRealOutput,
-      keyringJitter: looksLikeAuthVerificationJitter(`${errText} ${logText}`),
-    }
+    })
   } finally {
     // Subagents belong to this round: stopping detaches the tracker from the
     // live registry so the header stops reporting them the moment the turn ends.
@@ -434,14 +400,23 @@ export async function runAcpAttempt(
       // Returning to the original cwd preserves agy's system-prompt prefix and
       // keeps Google prompt cache hit rate high across turns.
       const sessionCwd = resumeId && input.binding?.cwd ? input.binding.cwd : workspaceRoot
-      const opened = await proc.openSession({
-        cwd: sessionCwd,
-        ...(resumeId ? { resumeId } : {}),
-        addDirs: input.addDirs,
-        model: resolveModelSlug(input.activeModel || cfg.defaultModel),
-        ...(input.effort ? { effort: input.effort } : {}),
-        mode: input.permissionMode,
-      })
+      const openOwned = async () => {
+        if (resumeId && typeof pool.releaseSessionOwnership === 'function') {
+          await pool.releaseSessionOwnership(resumeId, proc, input.signal)
+        }
+        return proc.openSession({
+          cwd: sessionCwd,
+          ...(resumeId ? { resumeId } : {}),
+          addDirs: input.addDirs,
+          model: resolveModelSlug(input.activeModel || cfg.defaultModel),
+          ...(input.effort ? { effort: input.effort } : {}),
+          mode: input.permissionMode,
+          ...(input.signal ? { signal: input.signal } : {}),
+        })
+      }
+      const opened = resumeId && typeof pool.withSessionClaim === 'function'
+        ? await pool.withSessionClaim(resumeId, input.signal, openOwned)
+        : await openOwned()
       sid = opened.sessionId
       openedStatus = opened.resumeFailed ? 'rebuilt' : opened.status
       if (opened.resumeFailed) {
@@ -454,6 +429,14 @@ export async function runAcpAttempt(
       const msg = err instanceof Error ? err.message : String(err)
       if (input.signal?.aborted) {
         return settleEarlyAbort(deps, input, slot, input.binding?.conversationId ?? null, msg)
+      }
+      if (err instanceof AcpSessionHandoffError) {
+        deps.log?.(`${msg} — refusing concurrent resume and CLI fallback`)
+        return await settleEarlyFailure(deps, input, slot, input.binding?.conversationId ?? null, {
+          kind: 'error',
+          code: Err.BUSY,
+          message: msg,
+        })
       }
       const identityFailure = identityFailureKind(msg)
       // mismatch = another account in the log (AUTH); unproven = userinfo died on the network (NETWORK).
@@ -546,21 +529,7 @@ export async function runAcpAttempt(
     // not a model answer. Drop the bad process and let the caller re-run the
     // same prompt over the CLI instead of surfacing a fake empty reply.
     const failure = result.failure
-    const retryOnCli =
-      failure !== null &&
-      result.empty &&
-      failure.kind !== 'aborted' &&
-      failure.code !== Err.TIMEOUT &&
-      // AUTH / RATE_LIMIT / ELIGIBILITY are account-scoped: CLI fallback runs the
-      // same account without settling cooldown/rotation, so let finishAcpAttempt handle it.
-      failure.code !== Err.AUTH &&
-      failure.code !== Err.RATE_LIMIT &&
-      failure.code !== Err.ELIGIBILITY &&
-      // A keyring blip would simply repeat on the other transport, and the retry
-      // would pay a second credential hand-off for nothing.
-      result.keyringJitter !== true &&
-      !input.signal?.aborted
-    if (failure !== null && retryOnCli) {
+    if (failure !== null && shouldRetryAcpOnCli(result, input.signal?.aborted)) {
       deps.log?.(`acp turn produced no output (${failure.code}) — discarding the process and retrying over CLI -p`)
       recorder.stop()
       deps.unregisterActiveRun(sessionKey, recorder.rec)

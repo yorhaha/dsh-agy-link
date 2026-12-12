@@ -180,8 +180,11 @@ test('a notice that renders nothing puts no empty chunk into the transcript', as
   // not leak a '\n'-only reasoning delta (a visible empty chunk).
   assert.equal((await collect(() => '')).length, 0)
   const withText = await collect(() => 'waiting')
-  assert.ok(withText.length >= 1, 'a real notice still streams')
-  assert.ok(withText.every((c) => c.type === 'reasoning-delta'))
+  assert.ok(withText.length >= 3, 'a real notice emits block-start, deltas, and block-end')
+  assert.equal(withText[0]?.type, 'block-start')
+  assert.equal(withText[withText.length - 1]?.type, 'block-end')
+  const deltas = withText.slice(1, -1)
+  assert.ok(deltas.length >= 1 && deltas.every((c) => c.type === 'reasoning-delta' && c.text.trim() !== ''))
 })
 
 test('poolResetWaitMs ships at 15 minutes and accepts an env override including 0', () => {

@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { awaitWithNotices, STATUS_NOTICE_BLOCK_INDEX } from '../src/host/adapter.ts'
+import { awaitWithNotices, STATUS_NOTICE_BLOCK_INDEX, StatusNoticeBlock } from '../src/host/adapter.ts'
+import { EventMapper } from '../src/host/mapper.ts'
 
 /** Collect every chunk an async generator yields plus its return value. */
-async function drain<T>(gen: AsyncGenerator<{ type: string; index?: number; text?: string }, T, void>) {
-  const chunks: Array<{ type: string; index?: number; text?: string }> = []
+async function drain<T>(gen: AsyncGenerator<{ type: string; index?: number; text?: string; blockType?: string }, T, void>) {
+  const chunks: Array<{ type: string; index?: number; text?: string; blockType?: string }> = []
   for (;;) {
     const step = await gen.next()
     if (step.done === true) return { chunks, value: step.value }
@@ -37,14 +38,44 @@ test('awaitWithNotices reports the wait without losing the result', async () => 
   })
   const first = await gen.next()
   assert.equal(first.done, false)
-  const chunk = first.value as { type: string; index: number; text: string }
+  assert.deepEqual(first.value, {
+    type: 'block-start',
+    index: STATUS_NOTICE_BLOCK_INDEX,
+    blockType: 'reasoning',
+  })
+  assert.equal(STATUS_NOTICE_BLOCK_INDEX, 0, 'status notice starts at non-negative block index 0')
+  const second = await gen.next()
+  assert.equal(second.done, false)
+  const chunk = second.value as { type: string; index: number; text: string }
   assert.equal(chunk.type, 'reasoning-delta')
   assert.equal(chunk.index, STATUS_NOTICE_BLOCK_INDEX)
-  assert.equal(chunk.index, -1, 'reserved negative index cannot collide with the mapper')
   assert.match(chunk.text, /^waiting \d+u\n$/)
   release('done')
   const rest = await drain(gen)
+  assert.equal(rest.chunks[rest.chunks.length - 1]?.type, 'block-end')
+  assert.equal(rest.chunks[rest.chunks.length - 1]?.index, 0)
   assert.equal(rest.value, 'done', 'the awaited value survives the notices')
+})
+
+test('StatusNoticeBlock advances nextBlockIndex so EventMapper starts cleanly after notices', () => {
+  const block = new StatusNoticeBlock()
+  assert.equal(block.nextBlockIndex, 0)
+  const emitted = [
+    ...block.emit('checking slot\n'),
+    ...block.emit('waiting for reset\n'),
+    ...block.close(),
+  ]
+  assert.equal(emitted[0]?.type, 'block-start')
+  assert.equal(emitted[0]?.index, 0)
+  assert.equal(emitted[emitted.length - 1]?.type, 'block-end')
+  assert.equal(block.nextBlockIndex, 1)
+
+  const mapper = new EventMapper({ runId: 'r-notice', cutOnTool: false, initialBlockIdx: block.nextBlockIndex })
+  const spanChunks = [
+    ...mapper.map({ kind: 'step', stepKey: 's1', stepKind: 'text', state: 'DONE', text: 'hi', raw: {} }, 0),
+  ]
+  assert.equal(spanChunks[0]?.type, 'block-start')
+  assert.equal((spanChunks[0] as { index?: number }).index, 1)
 })
 
 test('awaitWithNotices escalates the cadence so long waits stay quiet', async () => {

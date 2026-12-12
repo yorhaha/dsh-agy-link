@@ -6,6 +6,7 @@
 // login) was repeated at every call site. Nothing here reads the clock, disk or
 // a service: callers hand in the current state plus one observation and get a
 // verdict the single writer applies.
+import { extractHttpsActionUrlFromText } from '../../common/action-url.ts'
 import { AUTH_CONFIRM_STRIKES, isTerminalAuthError } from '../../common/pool-types.ts'
 
 /** The current auth flag as the verdict sees it. */
@@ -53,9 +54,17 @@ export function deriveAuthVerdict(state: AuthStateView, evidence: AuthEvidence):
       if (!state.authRequired) return { action: 'none', because: 'already-clear' }
       if (isTerminalAuthError(state.authError)) return { action: 'none', because: 'terminal-ban' }
       return { action: 'clear' }
-    case 'terminal-restriction':
-      if (state.authRequired) return { action: 'none', because: 'already-marked' }
+    case 'terminal-restriction': {
+      if (state.authRequired) {
+        const nextUrl = extractHttpsActionUrlFromText(evidence.reason)
+        const prevUrl = extractHttpsActionUrlFromText(state.authError)
+        if (nextUrl !== undefined && nextUrl !== prevUrl) {
+          return { action: 'mark', reason: evidence.reason }
+        }
+        return { action: 'none', because: 'already-marked' }
+      }
       return { action: 'mark', reason: evidence.reason }
+    }
     case 'auth-failure':
       if (evidence.authoritative) return { action: 'mark', reason: evidence.reason }
       if (state.strikes + 1 >= AUTH_CONFIRM_STRIKES) return { action: 'mark', reason: evidence.reason }

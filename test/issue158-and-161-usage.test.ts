@@ -64,17 +64,33 @@ test('issue #158: ACP usage_update { used, size } never clobbers PromptResponse.
     assert.equal(resEv.usage.thinking_tokens, 84)
   }
 
-  // Feed through RunRecording + EventMapper: final usage must match PromptResponse exactly
+  // PR #320: cumulative PromptResponse.usage alone must not emit when no per-call breakdown arrived
   const rec = new RunRecording('r-acp-158')
   for (const ev of textEvs) rec.append(ev)
   rec.append(resEv)
   const { chunks } = collectSpan(rec, 0)
   const usages = chunks.filter((c): c is UsageChunk => c.type === 'usage')
-  assert.equal(usages.length, 1)
-  assert.equal(usages[0]!.usage.inputTokens, 2072)
-  assert.equal(usages[0]!.usage.cacheReadTokens, 12000)
-  assert.equal(usages[0]!.usage.outputTokens, 85)
-  assert.equal(usages[0]!.usage.reasoningTokens, 84)
+  assert.equal(usages.length, 0)
+
+  // With a per-call transcript sample, EventMapper emits that exact per-call usage
+  const recWithStep = new RunRecording('r-acp-158-step')
+  for (const ev of textEvs) recWithStep.append(ev)
+  recWithStep.append({
+    kind: 'step',
+    stepKey: 'transcript-1',
+    stepKind: 'text',
+    text: '',
+    state: 'DONE',
+    usage: { input_tokens: 2072, cache_read_tokens: 12000, output_tokens: 85, thinking_tokens: 84, total_tokens: 14157 },
+    raw: { source: 'acp-transcript' },
+  })
+  recWithStep.append(resEv)
+  const withStepUsages = collectSpan(recWithStep, 0).chunks.filter((c): c is UsageChunk => c.type === 'usage')
+  assert.equal(withStepUsages.length, 1)
+  assert.equal(withStepUsages[0]!.usage.inputTokens, 2072)
+  assert.equal(withStepUsages[0]!.usage.cacheReadTokens, 12000)
+  assert.equal(withStepUsages[0]!.usage.outputTokens, 85)
+  assert.equal(withStepUsages[0]!.usage.reasoningTokens, 84)
 })
 
 test('issue #158: AcpTranscriptUsageTailer reads incremental PLANNER_RESPONSE usage without replaying pre-turn lines', () => {

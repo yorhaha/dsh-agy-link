@@ -15,12 +15,18 @@ import type {
 import { accountHasArgon, quotaSummarySuppressed } from '../../common/pool-types.ts'
 import { QUOTA_FREE_TIER_RETRY_MS, QUOTA_LICENSE_RETRY_MS, QUOTA_SUMMARY_REFUSED_RETRY_MS } from '../../common/timeouts.ts'
 import type { AuthEvidence } from '../../domain/accounts/evidence.ts'
-import { shouldReleaseOrphanedCooldown, summaryHasArgonGroup } from '../../domain/quota/buckets.ts'
+import {
+  cliGroupsAuthoritativelyOmitAnthropic,
+  shouldReleaseOrphanedCooldown,
+  summaryAuthoritativelyOmitsAnthropic,
+  summaryHasArgonGroup,
+} from '../../domain/quota/buckets.ts'
 import { inferAccountPlanTier, type PlanTierGroupLike } from '../../domain/quota/tier.ts'
 import type { QuotaSummaryFailure } from './http.ts'
 import {
   buildFamilyQuotas,
   buildModelsCatalog,
+  keepDrainedWindows,
   type DiscoveredModelsResponse,
   type QuotaSummaryResponse,
   type UserQuotaResponse,
@@ -79,6 +85,8 @@ export interface QuotaRefreshDeps {
   summaryFailure?(): QuotaSummaryFailure | null
   /** Raw CLI `/usage` groups from the most recent readCliUsageFamilies call. */
   lastCliUsageGroups?(): readonly PlanTierGroupLike[] | undefined
+  /** Whether the most recent CLI `/usage` result was a structured JSON command_result. */
+  lastCliUsageAuthoritative?(): boolean
 }
 
 /** Map the HTTP verdict onto the account-level marker. */
@@ -192,6 +200,16 @@ export async function refreshAccountQuotaPipeline(
         }
         deps.pool.forgetDedicatedGroup(account.id, 'argon')
       }
+      if (!cliFamilies.openai && account.quotas?.openai !== undefined) {
+        deps.pool.clearQuotaFamily(account.id, 'openai')
+      }
+      if (
+        !cliFamilies.anthropic &&
+        account.quotas?.anthropic !== undefined &&
+        cliGroupsAuthoritativelyOmitAnthropic(deps.lastCliUsageGroups?.(), deps.lastCliUsageAuthoritative?.() === true)
+      ) {
+        deps.pool.clearQuotaFamily(account.id, 'anthropic')
+      }
       // The CLI just produced authoritative quotas for this account, so any
       // marker recorded while the REST summary endpoint was down no longer
       // describes reality. This path returns before the summary branch that owns
@@ -206,7 +224,7 @@ export async function refreshAccountQuotaPipeline(
       if (cliTier !== undefined) {
         deps.pool.setAccountPlanTier?.(account.id, cliTier)
       }
-      deps.pool.updateAccountQuotas(account.id, cliFamilies, email)
+      deps.pool.updateAccountQuotas(account.id, keepDrainedWindows(account.quotas, cliFamilies), email)
       return cliFamilies
     }
   }
@@ -398,6 +416,15 @@ export async function refreshAccountQuotaPipeline(
         deps.pool.clearCooldown(account.id, 'argon')
       }
       deps.pool.forgetDedicatedGroup(account.id, 'argon')
+    }
+    if (summaryAuthoritativelyOmitsAnthropic(summary, summaryGroups)) {
+      delete familyQuotas.anthropic
+      if (account.quotas?.anthropic !== undefined) {
+        deps.pool.clearQuotaFamily(account.id, 'anthropic')
+      }
+    }
+    if (familyQuotas.openai === undefined && account.quotas?.openai !== undefined) {
+      deps.pool.clearQuotaFamily(account.id, 'openai')
     }
   }
 

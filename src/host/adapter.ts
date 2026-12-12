@@ -16,6 +16,7 @@ import { providerRetryPolicyFor, streamWithEffortRetry, isRevivableFailure } fro
 import { deliverContext } from '../provider/context-delivery.ts'
 export { calcPromptTokens, mergeSentImageIds } from '../provider/finalize.ts'
 import { selectSessionAccountWithWait } from '../provider/session-selection.ts'
+import { StatusNoticeBlock } from '../provider/notices.ts'
 import { buildPromptPlan } from '../provider/prompt.ts'
 import { extractLeadingAgySlash, formatWithLeadingAgySlash } from '../provider/leading-slash.ts'
 import { INTERRUPTION_NOTICE, hasNewHumanTask, promptIdentity } from '../provider/prompt-identity.ts'
@@ -23,7 +24,7 @@ import { warnOnce } from '../provider/warn-once.ts'
 export { hasNewHumanTask } from '../provider/prompt-identity.ts'
 import { buildAgyArgs, resolveAttemptOverrides, waitForRunSettle, type AttemptDeps, type AttemptInput } from '../provider/attempt.ts'
 import { runAgyAttempt } from '../provider/attempt-outcome.ts'
-export { STATUS_NOTICE_BLOCK_INDEX, awaitWithNotices } from '../provider/notices.ts'
+export { STATUS_NOTICE_BLOCK_INDEX, StatusNoticeBlock, awaitWithNotices } from '../provider/notices.ts'
 export { buildDigest, collectUnsentImageRefs, elideMiddle, isRealUserMessage, isSyntheticHarnessMessage, latestUserTaskText, utf8Bytes } from '../provider/prompt-text.ts'
 import { Err, accountsShareSingleEgress, PROVIDER_ID } from '../common/types.ts'
 import { isAgyLinkNoticeSource } from '../common/agy-link-source.ts'
@@ -225,7 +226,7 @@ export class AgyAdapter extends LlmAdapter {
       ...(this.deps.sessionCwd === undefined ? {} : { sessionCwd: (id: string) => this.deps.sessionCwd?.(id) }),
       warnOnce: (key: string, message: string) => this.warnOnce(key, message),
     })
-    const { cfg, bin, isReview, isTitle, isCompaction, isAux } = ctx
+    const { cfg, bin, isReview, isTitle, isCompaction, isCustomAux, isAux } = ctx
     const { permissionMode, sessionKey, workspaceRoot, isCodeMode, hasToolSupport } = ctx
     const policy = purposePolicy(ctx)
     // DSH synthetic lifecycle continuations: short-circuit on goal completion
@@ -343,16 +344,11 @@ export class AgyAdapter extends LlmAdapter {
 
     // A drained account can park this selection for up to `poolResetWaitMs`; the
     // provider wrapper keeps that wait from looking like a freeze.
+    const noticeBlock = new StatusNoticeBlock()
     const selection = yield* selectSessionAccountWithWait({
-      deps: this.deps,
-      cfg,
-      options,
-      model,
-      isAux,
-      isCompaction,
-      isTitle,
-      sessionKey,
+      deps: this.deps, cfg, options, model, isAux, isCompaction, isTitle, sessionKey,
       warnOnce: (key: string, message: string) => this.warnOnce(key, message),
+      noticeBlock,
     })
     const account = selection.account
     let family = selection.family
@@ -446,7 +442,8 @@ export class AgyAdapter extends LlmAdapter {
           )
           this.activeSessionPrompts.set(sessionKey, { prompt: identity, startedAt: now, inFlight: true })
           lease?.resume()
-          yield* driveSpanImpl(this.deps, liveRun, rescueFrom, policy.mirrorTools && hasToolSupport, isCodeMode, goalContext, supportsGoalUpdate, supportsPlanExit, options.signal, undefined, false, sessionKey)
+          yield* noticeBlock.close()
+          yield* driveSpanImpl(this.deps, liveRun, rescueFrom, policy.mirrorTools && hasToolSupport, isCodeMode, goalContext, supportsGoalUpdate, supportsPlanExit, options.signal, undefined, false, sessionKey, noticeBlock.nextBlockIndex)
           return
         }
         throw new LlmError(
@@ -529,12 +526,8 @@ export class AgyAdapter extends LlmAdapter {
     }
     const attemptDeps: AttemptDeps = {
       acquire: (signal?: AbortSignal) => this.deps.acquire(signal),
-      pool: this.deps.pool,
-      runs: this.deps.runs,
-      store: this.deps.store,
-      log: this.deps.log,
-      onParser: this.deps.onParser,
-      onRun: this.deps.onRun,
+      pool: this.deps.pool, runs: this.deps.runs, store: this.deps.store, log: this.deps.log,
+      onParser: this.deps.onParser, onRun: this.deps.onRun,
       ...(this.deps.onAccountUsed === undefined ? {} : { onAccountUsed: this.deps.onAccountUsed }),
       ...(this.deps.ensureFreshToken === undefined ? {} : { ensureFreshToken: this.deps.ensureFreshToken }),
       clearInFlightPrompt: (key: string, p: string) => this.clearInFlightPrompt(key, p),
@@ -549,9 +542,7 @@ export class AgyAdapter extends LlmAdapter {
       dropFailoverBudget: (key: string) => this.failover.dropBudget(key),
       clearRateLimitFailover: (key: string) => this.failover.clearRateLimit(key),
       sharesSingleEgress: () => this.sharesSingleEgress(),
-      lastAccountSpawnTime: this.lastAccountSpawnTime,
-      minSpawnIntervalMs: this.minSpawnIntervalMs,
-      spawnLimiter: this.spawnLimiter,
+      lastAccountSpawnTime: this.lastAccountSpawnTime, minSpawnIntervalMs: this.minSpawnIntervalMs, spawnLimiter: this.spawnLimiter,
       ...(this.deps.runAcp === undefined ? {} : { runAcp: this.deps.runAcp }),
       ...(this.deps.agyVersion === undefined ? {} : { agyVersion: this.deps.agyVersion }),
       ...(this.deps.backgroundObserver === undefined ? {} : { backgroundObserver: this.deps.backgroundObserver }),
@@ -561,36 +552,21 @@ export class AgyAdapter extends LlmAdapter {
     }
     const attemptInput: AttemptInput = {
       bridgeRoute: lease?.bind(JSON.stringify([account?.id, permissionMode, options.agyTransport ?? cfg.transport, options.agySandbox ?? cfg.sandbox, options.agyAgent ?? cfg.agent])),
-      cfg,
-      bin,
-      permissionMode: agyPermissionMode,
-      sessionKey,
-      workspaceRoot,
-      isAux,
-      isBackgroundAux: isCompaction || isTitle || isReview,
-      account,
-      prompt,
-      model,
-      activeModel,
-      effort,
-      addDirs: plan.addDirs,
-      persistBinding,
-      binding,
-      messages,
-      newlySentImageIds,
+      cfg, bin, permissionMode: agyPermissionMode, sessionKey, workspaceRoot, isAux,
+      isBackgroundAux: isCompaction || isTitle || isReview || isCustomAux,
+      account, prompt, model, activeModel, effort, addDirs: plan.addDirs,
+      persistBinding, binding, messages, newlySentImageIds,
       ...(plan.stagedImages.length > 0 ? { stagedImages: plan.stagedImages } : {}),
-      sessionAccountKey,
-      family,
-      signal: options.signal,
-      agyOnEvent: options.agyOnEvent,
+      sessionAccountKey, family, signal: options.signal, agyOnEvent: options.agyOnEvent,
       ...(options.agyQuotaModel === undefined ? {} : { quotaModel: options.agyQuotaModel }),
       ...(options.agyAvoidAccountIds === undefined ? {} : { avoidAccountIds: options.agyAvoidAccountIds }),
       ...resolveAttemptOverrides(options, cfg),
     }
-    const rec = yield* runAgyAttempt(attemptDeps, attemptInput)
+    const rec = yield* runAgyAttempt(attemptDeps, attemptInput, noticeBlock)
+    yield* noticeBlock.close()
 
     // First span of the run: stream recorded events until the first
     // completed tool step cuts it (or the result finishes it).
-    yield* driveSpanImpl(this.deps, rec, 0, policy.mirrorTools && hasToolSupport, isCodeMode, goalContext, supportsGoalUpdate, supportsPlanExit, options.signal, compactionNotice, false, sessionKey)
+    yield* driveSpanImpl(this.deps, rec, 0, policy.mirrorTools && hasToolSupport, isCodeMode, goalContext, supportsGoalUpdate, supportsPlanExit, options.signal, compactionNotice, false, sessionKey, noticeBlock.nextBlockIndex)
   }
 }

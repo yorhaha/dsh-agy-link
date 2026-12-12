@@ -10,7 +10,7 @@ import type { PluginConfig } from '../common/types.ts'
 import type { AgyGenerateOptions } from '../common/protocol.ts'
 import type { AgyAdapterDeps } from './adapter-contract.ts'
 import { selectSessionAccount, type AccountSelectionResult } from './account-selection.ts'
-import { awaitWithNotices, describePoolResetWait } from './notices.ts'
+import { awaitWithNotices, describePoolResetWait, StatusNoticeBlock } from './notices.ts'
 
 export interface SessionSelectionInput {
   deps: AgyAdapterDeps
@@ -22,6 +22,7 @@ export interface SessionSelectionInput {
   isTitle: boolean
   sessionKey: string
   warnOnce: (key: string, message: string) => void
+  noticeBlock?: StatusNoticeBlock
 }
 
 /**
@@ -71,5 +72,6 @@ export async function* selectSessionAccountWithWait(
     // must not put a blank status line into the transcript.
     notice: (waitedMs) =>
       poolWait.resetAt === 0 ? '' : describePoolResetWait(poolWait.resetAt - Date.now(), poolWait.capMs, waitedMs),
+    noticeBlock: input.noticeBlock,
   })
 }

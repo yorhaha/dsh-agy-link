@@ -442,7 +442,7 @@ test('resolveSessionGoal tracks edit operations and resolveSessionPlanMode track
       if (k === 'agents') {
         return {
           get: (id: unknown) =>
-            id === 'pending-on' || id === 'active-only' || id === 'off' ? { id } : undefined,
+            id === 'pending-on' || id === 'active-only' || id === 'active-pending-false' || id === 'off' ? { id } : undefined,
         }
       }
       if (k === 'planMode') {
@@ -452,7 +452,9 @@ test('resolveSessionGoal tracks edit operations and resolveSessionPlanMode track
               ? { active: false, pending: true }
               : agent.id === 'active-only'
                 ? { active: true }
-                : { active: false, pending: false },
+                : agent.id === 'active-pending-false'
+                  ? { active: true, pending: false }
+                  : { active: false, pending: false },
         }
       }
       return undefined
@@ -460,6 +462,7 @@ test('resolveSessionGoal tracks edit operations and resolveSessionPlanMode track
   } as never
   assert.equal(resolveSessionPlanMode(planCtx, 'pending-on'), true)
   assert.equal(resolveSessionPlanMode(planCtx, 'active-only'), true)
+  assert.equal(resolveSessionPlanMode(planCtx, 'active-pending-false'), true)
   assert.equal(resolveSessionPlanMode(planCtx, 'off'), false)
   assert.equal(resolveSessionPlanMode(planCtx, 'missing'), undefined)
 })

@@ -1,6 +1,7 @@
 // Text sniffing shared by the runner tail, parser output and the result
 // envelope: auth banners, eligibility refusals, rate-limit / capacity signals
 // and reset-duration parsing.
+import type { AgyEvent } from './events.ts'
 
 // Auth-failure sniffing shared by the runner tail, parser output and the
 // result envelope (observed on agy 1.1.13: an authentication-required
@@ -227,6 +228,15 @@ export function extractQuotaErrorModel(text?: string): string | undefined {
 }
 
 /**
+ * True when Antigravity explicitly states that the third-party model pool
+ * (Claude / OpenAI) hit its quota and suggests switching to Gemini models.
+ * Such errors omit a `"model"` field and must never cool down `google` / `argon`.
+ */
+export function isThirdPartyQuotaError(text?: string): boolean {
+  return Boolean(text && /\bthird[- ]party\s+quota\b|switch to gemini models/i.test(text))
+}
+
+/**
  * Standalone `⚠ ...` error banner that `agy` itself injects into assistant
  * text and closes normally (`end_turn` / `status: DONE`) when an internal LLM
  * call hits hard quota or AI-credits exhaustion. Requiring the `⚠` prefix on
@@ -276,6 +286,105 @@ export function isNonConsumableResultError(ok: boolean, error?: string, response
   if (ok) return false
   if (looksLikeTosViolation(error) || looksLikeTosViolation(response)) return true
   if (looksLikeValidationRequired(error) || looksLikeValidationRequired(response)) return true
+  if (isAgyFailureBanner(error) || isAgyFailureBanner(response)) return true
   if (error && (looksLikeEligibilityFailure(error) || looksLikeAuthFailure(error))) return true
   return false
+}
+
+const AGY_INFRA_BANNER =
+  /(failed to construct (?:the )?executor|plan model not specified|failed to fetch user info|proxyconnect)/i
+const AGY_TRANSIENT_INFRA_BANNER = /(failed to fetch user info|proxyconnect)/i
+const AGY_TRANSIENT_BANNER =
+  /^⚠\uFE0F?\s*(?:(?:UNAUTHENTICATED\s*\(code 401\)|INTERNAL\s*\(code 500\)|UNAVAILABLE\s*\(code 503\)|DEADLINE_EXCEEDED\s*\(code 504\)|NOT_FOUND\s*\(code 404\))|There was a network issue connecting to the server|Our servers are experiencing high traffic|Model produced invalid output|agent executor error:\s*expected (?:pending )?tool step at index \d+)/i
+const AGY_POLICY_BANNER =
+  /^⚠\uFE0F?\s*(?:You do not have a valid license of this product)/i
+
+/** Recognise agy's own 1-2 line infrastructure/upstream failure banners sent as turn text. */
+export function isAgyFailureBanner(text?: string): boolean {
+  if (!text) return false
+  const body = text.trim()
+  if (body === '') return false
+  const lines = body.split('\n').filter((l) => l.trim() !== '')
+  if (lines.length > 2) return false
+  return AGY_INFRA_BANNER.test(body) || AGY_TRANSIENT_BANNER.test(body) || AGY_POLICY_BANNER.test(body)
+}
+
+/** True when a failure banner represents a transient upstream/network condition worth retrying mid-turn. */
+export function isTransientUpstreamBanner(text?: string): boolean {
+  if (!text) return false
+  const body = text.trim()
+  if (body === '') return false
+  const lines = body.split('\n').filter((l) => l.trim() !== '')
+  if (lines.length > 2) return false
+  return AGY_TRANSIENT_BANNER.test(body) || AGY_TRANSIENT_INFRA_BANNER.test(body)
+}
+
+/** Extract a failure banner from a response/error string, preferring trailing standalone banner lines. */
+export function extractAgyFailureBanner(text?: string): string | undefined {
+  if (!text) return undefined
+  const body = text.trim()
+  if (body === '') return undefined
+  if (isAgyFailureBanner(body)) return body
+  const after = failureBannerAfter(body)
+  if (after !== undefined) return after
+  const lines = body.split('\n').map((l) => l.trim()).filter(Boolean)
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (isAgyFailureBanner(lines[i]!)) return lines[i]!
+  }
+  return undefined
+}
+
+/** Inspect the last 1-2 non-empty lines of `text` for a standalone agy failure banner. */
+export function failureBannerAfter(text: string): string | undefined {
+  const lines = text.split('\n').map((l) => l.trimEnd())
+  while (lines.length > 0 && lines[lines.length - 1]!.trim() === '') lines.pop()
+  if (lines.length === 0) return undefined
+  for (const count of [1, 2]) {
+    if (lines.length < count) continue
+    const tail = lines.slice(-count).join('\n').trim()
+    if (isAgyFailureBanner(tail)) return tail
+  }
+  return undefined
+}
+
+/** Exponential backoff delay (ms) between transient mid-turn banner retries. */
+export function transientRetryDelayMs(attempt: number): number {
+  return Math.min(15_000, 1_500 * 2 ** Math.max(0, attempt - 1))
+}
+
+/**
+ * Tracks streamed ACP steps so a trailing `⚠ ...` upstream failure banner
+ * after earlier tool calls or partial prose is detected unless later prose overrides it.
+ */
+export class TrailingBannerTracker {
+  private textBuf = ''
+  private banner: string | null = null
+
+  get current(): string | null {
+    return this.banner
+  }
+
+  reset(): void {
+    this.textBuf = ''
+    this.banner = null
+  }
+
+  noteEvent(ev: AgyEvent): void {
+    if (ev.kind !== 'step') return
+    if (ev.stepKind === 'tool' || (ev.stepKind === 'thinking' && ev.text.trim() !== '')) {
+      this.textBuf = ''
+      this.banner = null
+      return
+    }
+    if (ev.stepKind !== 'text') return
+    this.textBuf = ev.fragment === true ? this.textBuf + ev.text : ev.text
+    const found = failureBannerAfter(this.textBuf)
+    if (found !== undefined) {
+      this.banner = found
+      return
+    }
+    if (this.banner !== null && ev.text.trim() !== '' && !ev.text.trimStart().startsWith('⚠')) {
+      this.banner = null
+    }
+  }
 }

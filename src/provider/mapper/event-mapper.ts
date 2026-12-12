@@ -15,7 +15,7 @@
 // as before; thinking-only turns stay token-annotated because agy print
 // mode never streams the thoughts themselves.
 import type { LlmFailure, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { isAgyQuotaBannerLine, isNonConsumableResultError, type AgyEvent, type RawUsage } from '../../common/types.ts'
+import { isAgyFailureBanner, isAgyQuotaBannerLine, isNonConsumableResultError, type AgyEvent, type RawUsage } from '../../common/types.ts'
 import { type CompactionNotice, renderCompactionMarker } from '../../common/compaction.ts'
 import { type GoalContext, type HostToolSupport, buildGoalCompleteToolCallBlock, buildPlanExitToolCallBlock } from '../../host/dsh-goal.ts'
 import { composeThinkingText } from './thoughts.ts'
@@ -96,6 +96,8 @@ export interface EventMapperOptions {
   supportsPlanExit?: HostToolSupport
   /** Compaction notice to emit at the beginning of the turn if history was compacted. */
   compactionNotice?: CompactionNotice
+  /** Starting block index (offset past any pre-spawn status notice block). */
+  initialBlockIdx?: number
 }
 
 export class EventMapper {
@@ -123,6 +125,7 @@ export class EventMapper {
   // file:// → / rewrite sees a complete link instead of half of one.
   private pendingLinkFrag = ''
   private pendingWarnFrag = ''
+  private pendingLeadingWs = ''
   private readonly toolCallStates = new Map<string, ToolCallState>()
   private emittedCompactionNotice = false
   private readonly projection: ToolProjection
@@ -130,6 +133,9 @@ export class EventMapper {
   constructor(private readonly opts: EventMapperOptions) {
     this.sawTextStep = opts.initialSawText === true
     this.projection = opts.toolProjection ?? new ToolProjection({ cutOnTool: opts.cutOnTool })
+    if (opts.initialBlockIdx !== undefined && Number.isSafeInteger(opts.initialBlockIdx) && opts.initialBlockIdx >= 0) {
+      this.blockIdx = opts.initialBlockIdx
+    }
   }
 
   /** Whether a terminal finish chunk has been emitted. */
@@ -149,29 +155,29 @@ export class EventMapper {
     if (this.pendingWarnFrag === '') return
     const raw = this.pendingWarnFrag
     this.pendingWarnFrag = ''
-    if (dropQuotaBanner && isAgyQuotaBannerLine(raw)) return
+    if (dropQuotaBanner && (isAgyQuotaBannerLine(raw) || isAgyFailureBanner(raw))) return
+    const text = this.pendingLeadingWs + raw
+    this.pendingLeadingWs = ''
     this.sawTextStep = true
     yield* this.ensureBlock('text')
-    const d = this.appendDelta(this.formatAssistantText(raw))
+    const d = this.appendDelta(this.formatAssistantText(text))
     if (d) yield d
   }
 
   private *flushPendingEmbed(): Generator<StreamChunk> {
     yield* this.flushPendingWarn(true)
-    if (this.pendingLinkFrag !== '') {
-      // No more chunks are coming: emit the held link tail so nothing is lost.
-      const tail = this.pendingLinkFrag
-      this.pendingLinkFrag = ''
+    for (const tail of [this.pendingLinkFrag, this.pendingEmbedFrag]) {
+      if (tail === '') continue
+      const text = this.pendingLeadingWs + tail
+      this.pendingLeadingWs = ''
+      this.sawTextStep = true
       yield* this.ensureBlock('text')
-      const d = this.appendDelta(this.formatAssistantText(tail))
+      const d = this.appendDelta(this.formatAssistantText(text))
       if (d) yield d
     }
-    if (this.pendingEmbedFrag === '') return
-    const raw = this.pendingEmbedFrag
+    this.pendingLinkFrag = ''
     this.pendingEmbedFrag = ''
-    yield* this.ensureBlock('text')
-    const d = this.appendDelta(this.formatAssistantText(raw))
-    if (d) yield d
+    this.pendingLeadingWs = ''
   }
 
   private *ensureBlock(type: 'text' | 'reasoning'): Generator<StreamChunk> {
@@ -320,6 +326,7 @@ export class EventMapper {
           yield* this.emitThinking(ev.stepKey, absIndex, thoughtTokens, true)
         }
         let d: StreamChunk | null = null
+        const atSpanTextStart = this.openType !== 'text' && this.totalTextOutput === ''
         if (ev.fragment === true) {
           // Sequential fragment (text_delta): hold incomplete `⚠` quota banners
           // and `<agent-embed>` tags across chunk boundaries.
@@ -332,18 +339,24 @@ export class EventMapper {
             const linkSplit = splitPendingMarkdownLink(this.pendingLinkFrag + embedSplit.ready)
             this.pendingLinkFrag = linkSplit.pending
             if (linkSplit.ready !== '') {
-              this.sawTextStep = true
-              yield* this.ensureBlock('text')
-              const processedText = this.formatAssistantText(linkSplit.ready)
-              const acc = (this.emittedByKey.get(ev.stepKey) ?? '') + processedText
-              this.emittedByKey.set(ev.stepKey, acc)
-              d = this.appendDelta(processedText)
+              if (atSpanTextStart && linkSplit.ready.trim() === '') {
+                if (this.pendingLeadingWs.length < 256) this.pendingLeadingWs += linkSplit.ready
+              } else {
+                const rawText = this.pendingLeadingWs + linkSplit.ready
+                this.pendingLeadingWs = ''
+                this.sawTextStep = true
+                yield* this.ensureBlock('text')
+                const processedText = this.formatAssistantText(rawText)
+                const acc = (this.emittedByKey.get(ev.stepKey) ?? '') + processedText
+                this.emittedByKey.set(ev.stepKey, acc)
+                d = this.appendDelta(processedText)
+              }
             }
           }
         } else {
           // Cumulative snapshot: emit only the grown suffix (without agy quota banners).
           const cleaned = stripQuotaBannerLines(ev.text)
-          if (cleaned !== '') {
+          if (cleaned !== '' && !(atSpanTextStart && cleaned.trim() === '')) {
             this.sawTextStep = true
             yield* this.ensureBlock('text')
             const processedText = this.formatAssistantText(cleaned)
@@ -363,6 +376,7 @@ export class EventMapper {
         return
       }
       if (ev.stepKind === 'thinking' || ev.stepKind === 'subagent') {
+        this.pendingLeadingWs = ''
         yield* this.ensureBlock('reasoning')
         if (ev.stepKind === 'thinking') {
           const dbThought = this.opts.resolvedThoughts?.get(absIndex)
@@ -374,8 +388,9 @@ export class EventMapper {
             if (d) yield d
           } else {
             const prev = this.emittedByKey.get(ev.stepKey) ?? ''
-            const delta = suffixDelta(prev, ev.text)
-            this.emittedByKey.set(ev.stepKey, ev.text)
+            // ACP thought chunks are deltas; snapshots still use suffixDelta (issue #322).
+            const delta = ev.fragment === true ? ev.text : suffixDelta(prev, ev.text)
+            this.emittedByKey.set(ev.stepKey, ev.fragment === true ? prev + ev.text : ev.text)
             const d = this.appendDelta(delta)
             if (d) yield d
           }
@@ -395,6 +410,7 @@ export class EventMapper {
         return
       }
       if (ev.stepKind === 'tool' && ev.tool) {
+        this.pendingLeadingWs = ''
         // Only a COMPLETED step becomes a card.
         // agy ≥1.1.15 stream-json emits two envelopes per tool step:
         //  1. state: 'ACTIVE' with name and metadata args only (payload in progress)

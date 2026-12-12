@@ -20,6 +20,8 @@ export interface PlanTierGroupLike {
     name?: string
     displayName?: string
     window?: string
+    remainingFraction?: number
+    resetTime?: string
   }[]
 }
 
@@ -54,15 +56,32 @@ function isGeminiGroup(g: PlanTierGroupLike): boolean {
 function isUnmetered5hPlaceholder(q: FamilyQuotaInfo | undefined, now: number): boolean {
   if (typeof q?.remainingFraction !== 'number' || q.remainingFraction < 0.999) return false
   if (typeof q.resetTime !== 'string' || q.resetTime === '') return false
-  const ms = Date.parse(q.resetTime) - now
+  const refNow = typeof q.updatedAt === 'number' && Number.isFinite(q.updatedAt) && q.updatedAt > 0
+    ? q.updatedAt
+    : now
+  const ms = Date.parse(q.resetTime) - refNow
   return ms > 4.5 * 3_600_000 && ms < 5.2 * 3_600_000
+}
+
+/** True when a resetTime string encodes the Unix epoch-0 sentinel (`1970-01-01`). */
+export function isEpochZeroReset(resetTime?: string): boolean {
+  if (typeof resetTime !== 'string' || resetTime.trim() === '') return false
+  const ms = Date.parse(resetTime)
+  return Number.isFinite(ms) && ms <= 86_400_000
 }
 
 function hasFiveHourBucket(g: PlanTierGroupLike): boolean {
   return (g.buckets ?? []).some((b) => {
     const w = (b.window ?? b.id ?? b.bucketId ?? '').toLowerCase()
-    return w.includes('5h') || w.includes('five_hour') || w.includes('5-hour') || w.includes('five')
+    const is5hName = w.includes('5h') || w.includes('five_hour') || w.includes('5-hour') || w.includes('five')
+    return is5hName && !isEpochZeroReset(b.resetTime)
   })
+}
+
+function isPaidQuota5h(q: FamilyQuotaInfo | undefined, now: number): boolean {
+  if (!q || typeof q.remainingFraction !== 'number') return false
+  if (isEpochZeroReset(q.resetTime)) return false
+  return !isUnmetered5hPlaceholder(q, now)
 }
 
 function hasWeeklyBucket(g: PlanTierGroupLike): boolean {
@@ -94,6 +113,33 @@ export interface PlanTierEvidence {
  * never distinguish the two, so neither can this function: Ultra now requires a
  * real licence read (see `inferAccountPlanTier`).
  */
+function quotaUpdatedAt(q: FamilyQuotaInfo | undefined): number {
+  return typeof q?.updatedAt === 'number' && Number.isFinite(q.updatedAt) && q.updatedAt > 0 ? q.updatedAt : 0
+}
+
+function hasLiveSibling5h(quotas: Partial<Record<ModelFamily, FamilyQuotaInfo>>, now: number): boolean {
+  const googleTs = quotaUpdatedAt(quotas.google)
+  for (const [fam, q] of Object.entries(quotas)) {
+    if (fam === 'google' || !q || !isPaidQuota5h(q, now)) continue
+    const ts = quotaUpdatedAt(q)
+    if (ts > googleTs) return true
+    if (ts === googleTs) {
+      const hasReset = typeof q.resetTime === 'string' && q.resetTime.trim() !== ''
+      if (q.remainingFraction! < 0.999 || hasReset) return true
+    }
+  }
+  return false
+}
+
+function hasLiveSiblingWeekly(quotas: Partial<Record<ModelFamily, FamilyQuotaInfo>>): boolean {
+  const googleTs = quotaUpdatedAt(quotas.google)
+  for (const [fam, q] of Object.entries(quotas)) {
+    if (fam === 'google' || !q || typeof q.weeklyFraction !== 'number') continue
+    if (quotaUpdatedAt(q) >= googleTs) return true
+  }
+  return false
+}
+
 export function collectPlanTierEvidence(input: {
   groups?: readonly PlanTierGroupLike[]
   quotas?: Partial<Record<ModelFamily, FamilyQuotaInfo>>
@@ -112,17 +158,24 @@ export function collectPlanTierEvidence(input: {
     (input.dedicatedGroups?.includes('argon') === true)
 
   const geminiGroup = groups.find(isGeminiGroup)
+  const hasGoogleQuota =
+    typeof quotas.google?.remainingFraction === 'number' ||
+    typeof quotas.google?.weeklyFraction === 'number'
 
   const has5h = geminiGroup
     ? hasFiveHourBucket(geminiGroup)
-    : (typeof quotas.google?.remainingFraction === 'number' && !isUnmetered5hPlaceholder(quotas.google, now)) ||
-      groups.some((g) => hasFiveHourBucket(g)) ||
-      Object.values(quotas).some((q) => typeof q?.remainingFraction === 'number' && !isUnmetered5hPlaceholder(q, now))
+    : groups.length > 0
+      ? groups.some((g) => hasFiveHourBucket(g)) || isPaidQuota5h(quotas.google, now)
+      : hasGoogleQuota
+        ? isPaidQuota5h(quotas.google, now) || hasLiveSibling5h(quotas, now)
+        : Object.values(quotas).some((q) => isPaidQuota5h(q, now))
   const hasWeekly = geminiGroup
     ? hasWeeklyBucket(geminiGroup)
-    : typeof quotas.google?.weeklyFraction === 'number' ||
-      groups.some((g) => hasWeeklyBucket(g)) ||
-      Object.values(quotas).some((q) => typeof q?.weeklyFraction === 'number')
+    : groups.length > 0
+      ? groups.some((g) => hasWeeklyBucket(g)) || typeof quotas.google?.weeklyFraction === 'number'
+      : hasGoogleQuota
+        ? typeof quotas.google?.weeklyFraction === 'number' || hasLiveSiblingWeekly(quotas)
+        : Object.values(quotas).some((q) => typeof q?.weeklyFraction === 'number')
 
   return { argonDedicated, has5h, hasWeekly }
 }

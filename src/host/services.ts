@@ -39,6 +39,7 @@ import {
   resolveSessionPlanMode,
   syncSessionModelSelection,
 } from './service-helpers.ts'
+import { optionalService } from './optional-service.ts'
 
 function safeCtxGet<T>(ctx: Context, name: string): T | undefined {
   try {
@@ -150,7 +151,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
   const effortStore = createEffortUnsupportedStore({ stateDir, notifyPicker, log })
 
   const sessionWorkspace = (sessionId: string): string | undefined => {
-    const sessions = ctx.get('sessions') as { get(id: unknown): { header?: { cwd?: string } } | undefined } | undefined
+    const sessions = optionalService<{ get(id: unknown): { header?: { cwd?: string } } | undefined }>(ctx, 'sessions')
     return sessions?.get(sessionId)?.header?.cwd
   }
 
@@ -164,8 +165,7 @@ export function createHostServices(ctx: Context, entryConfig: Record<string, unk
     header?: { cwd?: string }
   }
   type SessionsServiceLike = { get(id: unknown): SessionLike | undefined }
-  const sessionsSvc = (): SessionsServiceLike | undefined =>
-    (ctx.get('sessions') as SessionsServiceLike | undefined) ?? ((ctx as unknown as { sessions?: SessionsServiceLike }).sessions)
+  const sessionsSvc = (): SessionsServiceLike | undefined => optionalService<SessionsServiceLike>(ctx, 'sessions')
   const sessionAuto = new Map<string, boolean>()
 
   const { appendPluginRecordTo, appendAcpNotice } = createSessionRecords({

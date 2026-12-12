@@ -3,6 +3,7 @@ import type { PermissionMode, PluginConfig } from '../../common/types.ts'
 import { BackgroundRetention } from '../../domain/background/retention.ts'
 import { slotGuardStats } from '../../domain/credentials/guards.ts'
 import { AcpProcess, type AcpProcessOptions } from './client.ts'
+import { releaseOtherSessionHolders, SessionClaimLock } from './session-handoff.ts'
 import { realStrayDeps, reapStrayAcpProcesses, type StrayDeps } from './strays.ts'
 
 /** Default grace window before a draining process is force-closed. */
@@ -98,10 +99,13 @@ export class AcpSessionPool {
   private readonly retention: BackgroundRetention
   private readonly unsubscribeRetention: () => void
   private readonly draining = new Map<string, DrainingEntry>()
+  /** Discarded/closing processes whose OS exit event has not yet fired. */
+  private readonly terminating = new Set<AcpProcess>()
   private readonly maxProcesses: number
   private readonly idleTtlMs: number
   private sweepTimer: NodeJS.Timeout | null = null
   private readonly strays: StrayDeps | null
+  private readonly sessionClaims = new SessionClaimLock()
   private strayObserved: readonly number[] = []
   private strayScanAt = 0
   private reapedStrays = 0
@@ -136,11 +140,7 @@ export class AcpSessionPool {
   }
 
   private fireIdle(): void {
-    try {
-      this.opts.onIdle?.()
-    } catch {
-      /* a failing idle hook must not break the pool */
-    }
+    try { this.opts.onIdle?.() } catch { /* a failing idle hook must not break the pool */ }
   }
 
   private keyFor(opts: { env?: NodeJS.ProcessEnv; accountId?: string; mode: PermissionMode; sandbox: boolean; agent: string; settingsTag?: string }): string {
@@ -151,11 +151,7 @@ export class AcpSessionPool {
 
   private drainBudgetMs(): number {
     let minutes = 0
-    try {
-      minutes = this.opts.cfg().backgroundWakeupTtlMinutes
-    } catch {
-      minutes = 0
-    }
+    try { minutes = this.opts.cfg().backgroundWakeupTtlMinutes } catch { minutes = 0 }
     return minutes > 0 ? minutes * 60_000 : DEFAULT_DRAIN_MS
   }
 
@@ -245,6 +241,7 @@ export class AcpSessionPool {
     }
     const proc = this.opts.createProcess ? this.opts.createProcess(procOpts) : new AcpProcess(procOpts)
     proc.once('exit', () => {
+      this.terminating.delete(proc)
       if (this.procs.get(key) === proc) this.procs.delete(key)
       for (const [id, entry] of [...this.draining.entries()]) {
         if (entry.proc === proc) this.draining.delete(id)
@@ -280,21 +277,12 @@ export class AcpSessionPool {
    * Close a process, optionally skipping the flush window.
    */
   private closeProc(proc: AcpProcess, force: boolean): void {
-    if (force || !proc.isAlive()) {
-      proc.close()
-      return
-    }
+    const exited = typeof proc.hasExited === 'function' ? proc.hasExited() : !proc.isAlive()
+    if (!exited) this.terminating.add(proc)
+    if (force || !proc.isAlive()) { proc.close(); return }
     const graceful = (proc as { closeGracefully?: (ms: number) => Promise<void> }).closeGracefully
     if (typeof graceful === 'function') {
-      void graceful
-        .call(proc, GRACEFUL_EXIT_MS)
-        .catch(() => {
-          try {
-            proc.close()
-          } catch {
-            /* the process may already be gone */
-          }
-        })
+      void graceful.call(proc, GRACEFUL_EXIT_MS).catch(() => { try { proc.close() } catch { /* already gone */ } })
       return
     }
     proc.close()
@@ -513,15 +501,31 @@ export class AcpSessionPool {
     this.stopSweepTimerIfEmpty()
   }
 
-  /** Record that the credential slot was found holding a foreign account. */
-  noteSlotOverwrite(): void {
-    this.slotOverwriteDetectedCount += 1
+  /** Pool-local per-session claim serializing release -> openSession({ resumeId }). */
+  withSessionClaim<T>(sessionId: string, signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+    return this.sessionClaims.run(sessionId, signal, fn)
   }
 
-  /** Record that the primary credential was re-asserted into the slot. */
-  noteSlotRecovery(at = Date.now()): void {
-    this.lastSlotRecoveryAt = at
+  /**
+   * Cancel + confirm-close `sessionId` on any OTHER resident/draining/terminating peer
+   * in this pool before `except` resumes it (awaits real OS exit on forced kills).
+   */
+  async releaseSessionOwnership(sessionId: string, except?: AcpProcess, signal?: AbortSignal): Promise<number> {
+    const candidates = [...this.procs.values(), ...[...this.draining.values()].map((e) => e.proc), ...this.terminating]
+    const released = await releaseOtherSessionHolders(candidates, sessionId, {
+      ...(except ? { except } : {}),
+      ...(signal ? { signal } : {}),
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+      forceTerminate: (p) => this.discardProcess(p),
+    })
+    if (released > 0) this.closeFinishedDrains()
+    return released
   }
+
+  /** Record that the credential slot was found holding a foreign account. */
+  noteSlotOverwrite(): void { this.slotOverwriteDetectedCount += 1 }
+  /** Record that the primary credential was re-asserted into the slot. */
+  noteSlotRecovery(at = Date.now()): void { this.lastSlotRecoveryAt = at }
 
   status(): {
     activeProcesses: number
@@ -569,13 +573,9 @@ export class AcpSessionPool {
 
   dispose(): void {
     this.unsubscribeRetention()
-    if (this.sweepTimer) {
-      clearInterval(this.sweepTimer)
-      this.sweepTimer = null
-    }
-    for (const p of this.procs.values()) p.close()
-    this.procs.clear()
-    for (const entry of this.draining.values()) entry.proc.close()
-    this.draining.clear()
+    if (this.sweepTimer) { clearInterval(this.sweepTimer); this.sweepTimer = null }
+    for (const p of this.procs.values()) p.close(); this.procs.clear()
+    for (const entry of this.draining.values()) entry.proc.close(); this.draining.clear()
+    this.terminating.clear()
   }
 }

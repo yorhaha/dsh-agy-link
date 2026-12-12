@@ -12,6 +12,7 @@ import type { RawUsage } from '../../common/types.ts'
 export interface TranscriptUsageSample {
   stepKey: string
   usage: RawUsage
+  model?: string
 }
 
 function resolveTranscriptPath(conversationId: string, accountHome?: string): string {
@@ -86,6 +87,14 @@ export class AcpTranscriptUsageTailer {
   constructor(conversationId: string, accountHome?: string, explicitPath?: string) {
     this.filePath = explicitPath ?? resolveTranscriptPath(conversationId, accountHome)
     this.offset = this.initialOffset()
+  }
+
+  hasFile(): boolean {
+    try {
+      return existsSync(this.filePath)
+    } catch {
+      return false
+    }
   }
 
   private initialOffset(): number {
@@ -174,7 +183,13 @@ export class AcpTranscriptUsageTailer {
     const rawIdx = rec.step_index ?? rec.stepIndex
     const stepKey = rawIdx !== undefined && rawIdx !== null ? `transcript-${String(rawIdx)}` : `transcript-${this.offset}-${this.seenSteps.size}`
     if (this.seenSteps.has(stepKey)) return null
+    const rawModel =
+      rec.model ??
+      rec.model_name ??
+      rec.modelName ??
+      (rec.metadata && typeof rec.metadata === 'object' ? (rec.metadata as Record<string, unknown>).model : undefined)
+    const model = typeof rawModel === 'string' && rawModel.trim() !== '' ? rawModel.trim() : undefined
     this.seenSteps.add(stepKey)
-    return { stepKey, usage }
+    return { stepKey, usage, ...(model ? { model } : {}) }
   }
 }

@@ -60,6 +60,7 @@ function makeCallCtx(sessionKey: string, workspaceRoot: string, cfg: PluginConfi
     isTitle: false,
     isReview: false,
     isImage: false,
+    isCustomAux: false,
   }
 }
 

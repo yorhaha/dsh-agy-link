@@ -6,6 +6,7 @@ import {
   extractQuotaErrorModel,
   isHardQuotaResultError,
   isNonConsumableResultError,
+  isThirdPartyQuotaError,
   isTransientBurstRateLimit,
   looksLikeAuthFailure,
   looksLikeEligibilityFailure,
@@ -80,7 +81,12 @@ export function settleRunFailure(
   if (hardQuota) {
     const errModel = extractQuotaErrorModel(rawErr)
     const modelFam = errModel ? modelFamilyOf(errModel) : undefined
-    const targetFam: ModelFamily = modelFam && modelFam !== 'unknown' ? modelFam : family
+    const targetFam: ModelFamily =
+      modelFam && modelFam !== 'unknown'
+        ? modelFam
+        : isThirdPartyQuotaError(rawErr) && (family === 'google' || family === 'argon')
+          ? 'anthropic'
+          : family
     const resetMs = parseResetDurationMs(rawErr)
     const resetIso = resetMs && resetMs > 0 ? new Date(Date.now() + resetMs).toISOString() : undefined
     if (pool && account) {

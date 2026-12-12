@@ -1,6 +1,7 @@
 // Pure prompt-text helpers: message flattening, harness-message sniffing,
 // image-ref collection, UTF-8 budget arithmetic and the ADR-7 history digest.
-import { mkdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import { AGY_LINK_NOTICE_KIND } from '../common/agy-link-source.ts'
@@ -466,15 +467,21 @@ export function wrapLiveRequest(live: string): string {
     body + '\n[/CURRENT REQUEST]\n\n'
 }
 
-/** Write a large context digest to a temp .md so agy can read it in pages. */
+/** Write a large context digest to a deterministic .md path so agy can read it in pages (#295). */
 export async function writeContextTransferFile(sessionKey: string, body: string): Promise<string | null> {
   try {
     const dir = join(stateDir(), 'context-transfer')
     await mkdir(dir, { recursive: true })
     await sweepDir(dir, 86_400_000)
     const key = (sessionKey === '' ? 'anon' : sessionKey).replace(/[^a-zA-Z0-9_-]+/g, '_')
-    const file = join(dir, key + '-' + Date.now() + '.md')
-    await writeFile(file, body, 'utf8')
+    const digest = createHash('sha256').update(body).digest('hex').slice(0, 16)
+    const file = join(dir, `${key}-${digest}.md`)
+    try {
+      const now = new Date()
+      await utimes(file, now, now)
+    } catch {
+      await writeFile(file, body, 'utf8')
+    }
     return file
   } catch {
     return null
@@ -486,14 +493,7 @@ export interface DigestBudget {
   maxBytes?: number
   /** Per-line byte ceiling so one huge tool result cannot eat the budget. */
   maxLineBytes?: number
-  /**
-   * Per-line byte ceiling for TOOL RESULT lines specifically. Tool results are
-   * payloads (file dumps, log tails, search hits), not decisions, and they are
-   * what normally eats a history budget: with one cap for everything a couple of
-   * `cat`-style outputs crowd out the asks and answers that carry the thread.
-   * Defaults to `min(800, maxLineBytes)` — the 80/20 rule: keep the head+tail
-   * verdict of every tool call, spend the rest of the budget on prose.
-   */
+  /** Per-line byte ceiling for tool result lines (defaults to min(800, maxLineBytes)). */
   toolLineBytes?: number
   /** Include the reserved "User: <latest task>" line (default true). */
   includeTaskLine?: boolean

@@ -19,11 +19,13 @@
 // being the single owner of activeRuns / failoverBudget / rateLimitFailover /
 // networkStreak.
 import type { Message } from '@deepseek-ai/dsh-llm'
+import { bindingWatermarks } from './prompt-binding.ts'
 import {
   Err,
   isAuthoritativeAuthError,
   looksLikeHardRateLimit,
   isModelScopedQuotaFailure,
+  isThirdPartyQuotaError,
   parseResetDurationMs,
   shouldMarkAuthRequired,
   type RawUsage,
@@ -178,6 +180,7 @@ function writeSuccessBinding(input: FinalizeInput): void {
   input.store.set(input.sessionAccountKey, {
     conversationId: finalId,
     lastMessageCount: Math.max(watermarkBaseline, input.messages.length),
+    ...bindingWatermarks(input.messages, input.binding),
     updatedAt: Date.now(),
     model: input.activeModel,
     sentImageIds: mergeSentImageIds(input.binding?.sentImageIds, input.newlySentImageIds),
@@ -207,7 +210,13 @@ function rotateOnFailure(input: FinalizeInput, failure: AttemptFailure): void {
   // Caller-aborted runs (stop button / steer preemption) are NOT server
   // rate limits and must never slap a cooldown on the account.
   const qf = input.quotaFailover
-  const targetFamily = qf?.family ?? family
+  const rawFamily = qf?.family ?? family
+  const targetFamily: ModelFamily =
+    !qf?.family &&
+    (rawFamily === 'google' || rawFamily === 'argon') &&
+    (isThirdPartyQuotaError(input.rawErrText) || isThirdPartyQuotaError(failure.message))
+      ? 'anthropic'
+      : rawFamily
   const resetMs = parseResetDurationMs(input.rawErrText) ?? parseResetDurationMs(failure.message)
   const serverResetTime = qf?.resetTime ?? (resetMs && resetMs > 0 ? new Date(Date.now() + resetMs).toISOString() : undefined)
   const modelScoped =
@@ -300,6 +309,7 @@ function persistFailureBinding(input: FinalizeInput, failure: AttemptFailure): v
     input.store.set(input.sessionAccountKey, {
       conversationId: finalId,
       lastMessageCount: nextMessageCount,
+      ...bindingWatermarks(input.messages, input.binding),
       updatedAt: Date.now(),
       model: input.activeModel,
       // Images are only "delivered" when the run actually consumed

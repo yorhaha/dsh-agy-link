@@ -11,7 +11,14 @@
 // an unknown agy version must never break the system.
 import { tmpdir } from 'node:os'
 import type { FamilyQuotaInfo, ModelFamily } from '../common/pool-types.ts'
+import { thirdPartyFamiliesForGroup } from '../domain/quota/buckets.ts'
 import { startAgyProcess } from './runner.ts'
+
+export interface AgyUsageResult {
+  groups: AgyUsageGroup[]
+  /** True for structured JSON `command_result` payloads; false for plain-text table fallback. */
+  authoritative: boolean
+}
 
 /** One window bucket as reported by `agy /usage`. */
 export interface AgyUsageBucket {
@@ -76,17 +83,7 @@ function groupsFromCommandResult(parsed: Record<string, unknown>): AgyUsageGroup
   return groups.length > 0 ? groups : null
 }
 
-/**
- * Parse `agy -p /usage --output-format stream-json` stdout.
- *
- * Primary shape: one NDJSON line carrying a `command_result` event with
- * `command.name === "usage"`. Fallback: the plain-text table mode
- * (`<group>\t<window label>\t<pct>%\t<reset ISO>`), which the CLI prints when
- * run without `--output-format stream-json`.
- *
- * Returns null when nothing usable was found — callers keep their fallback data.
- */
-export function parseAgyUsageOutput(stdout: string): AgyUsageGroup[] | null {
+export function parseAgyUsageResult(stdout: string): AgyUsageResult | null {
   const lines = stdout.split(/\r?\n/)
   for (const line of lines) {
     const trimmed = line.trim()
@@ -101,9 +98,24 @@ export function parseAgyUsageOutput(stdout: string): AgyUsageGroup[] | null {
     const obj = parsed as Record<string, unknown>
     if (obj.event !== 'command_result') continue
     const groups = groupsFromCommandResult(obj)
-    if (groups !== null) return groups
+    if (groups !== null) return { groups, authoritative: true }
   }
-  return parseUsageTextTable(stdout)
+  const groups = parseUsageTextTable(stdout)
+  return groups ? { groups, authoritative: false } : null
+}
+
+/**
+ * Parse `agy -p /usage --output-format stream-json` stdout.
+ *
+ * Primary shape: one NDJSON line carrying a `command_result` event with
+ * `command.name === "usage"`. Fallback: the plain-text table mode
+ * (`<group>\t<window label>\t<pct>%\t<reset ISO>`), which the CLI prints when
+ * run without `--output-format stream-json`.
+ *
+ * Returns null when nothing usable was found — callers keep their fallback data.
+ */
+export function parseAgyUsageOutput(stdout: string): AgyUsageGroup[] | null {
+  return parseAgyUsageResult(stdout)?.groups ?? null
 }
 
 /** `<group>\t<label>\t<pct>%\t<reset>` rows; weekly labels carry "week". */
@@ -163,15 +175,12 @@ export function usageGroupsToFamilies(
     // (issue #169 — the CLI twin of #130/#131).
     const isArgon = name.includes('argon') || hasArgonBucket
     const isGoogle = !isArgon && (name.includes('gemini') || desc.includes('gemini'))
-    const is3P = name.includes('claude') || name.includes('gpt') || desc.includes('claude') || desc.includes('gpt')
 
     const families: QuotaFamily[] = isArgon
       ? ['argon']
       : isGoogle
         ? ['google']
-        : is3P
-          ? ['anthropic', 'openai']
-          : []
+        : thirdPartyFamiliesForGroup(group.name, group.description)
     if (families.length === 0) continue
 
     let fiveHourFrac: number | undefined
@@ -240,14 +249,14 @@ export function mergeUsageFamilies(
   return merged
 }
 
-/** Spawn one `agy -p /usage` and parse its groups. Never throws, never rejects. */
-export async function readAgyUsage(opts: {
+/** Spawn one `agy -p /usage` and return parsed groups + authority flag. Never throws, never rejects. */
+export async function readAgyUsageResult(opts: {
   bin: string
   env: NodeJS.ProcessEnv
   timeoutMs?: number
   signal?: AbortSignal
   preemptAutoUpdate?: boolean
-}): Promise<AgyUsageGroup[] | null> {
+}): Promise<AgyUsageResult | null> {
   try {
     const proc = startAgyProcess({
       bin: opts.bin,
@@ -259,8 +268,19 @@ export async function readAgyUsage(opts: {
       preemptAutoUpdate: opts.preemptAutoUpdate,
     })
     const outcome = await proc.outcome
-    return parseAgyUsageOutput(outcome.stdout)
+    return parseAgyUsageResult(outcome.stdout)
   } catch {
     return null
   }
+}
+
+/** Spawn one `agy -p /usage` and parse its groups. Never throws, never rejects. */
+export async function readAgyUsage(opts: {
+  bin: string
+  env: NodeJS.ProcessEnv
+  timeoutMs?: number
+  signal?: AbortSignal
+  preemptAutoUpdate?: boolean
+}): Promise<AgyUsageGroup[] | null> {
+  return (await readAgyUsageResult(opts))?.groups ?? null
 }
